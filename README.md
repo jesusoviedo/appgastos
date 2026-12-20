@@ -159,19 +159,6 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 └── .env.example
 ```
 
-## Subirlo a tu GitHub
-
-```bash
-git init
-git add .
-git commit -m "Primera versión de AppGastos"
-git branch -M main
-git remote add origin git@github.com:TU_USUARIO/appgastos.git
-git push -u origin main
-```
-
-El `.gitignore` ya deja afuera `.env`, `node_modules`, entornos virtuales y builds.
-
 ## Licencia
 
 MIT. Ver [LICENSE](LICENSE).
