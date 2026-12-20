@@ -36,13 +36,47 @@ Necesitás Docker y Docker Compose.
 
 ```bash
 cp .env.example .env          # ajustá contraseña, puertos o moneda si querés
-docker compose up -d --build
+docker compose up -d --build  # antes, revisá que los puertos estén libres (ver abajo)
 ```
+
+### Revisar que los puertos estén libres
+
+Por defecto se usan el 8080 (app), el 8000 (API) y el 5432 (PostgreSQL). Antes del primer
+arranque, comprobá que nadie más los esté usando (si cambiaste los puertos en `.env`, ajustá
+los números):
+
+```bash
+ss -ltn | grep -E ':(8080|8000|5432)\b'    # Linux y WSL
+lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(8080|8000|5432)\b'    # macOS
+```
+
+Si no muestran nada, están libres. Para saber qué contenedor ocupa un puerto:
+
+```bash
+docker ps --filter publish=8000
+```
+
+En WSL, un programa de Windows también puede estar usando el puerto. Revisalo desde PowerShell:
+
+```powershell
+netstat -ano | findstr "LISTENING" | findstr ":8000 :8080 :5432"
+```
+
+Si alguno está ocupado, cambiá `WEB_PORT`, `API_PORT` o `DB_PORT` en `.env` (por ejemplo,
+`API_PORT=8001`) y recreá los contenedores:
+
+```bash
+docker compose up -d --force-recreate
+```
+
+Un puerto ocupado puede dejar al backend y al frontend reiniciándose en bucle (`docker compose ps`
+los muestra como `Restarting`).
 
 Después abrí:
 
 - App: <http://localhost:8080>
-- Documentación interactiva de la API: <http://localhost:8000/docs>
+- Documentación interactiva de la API: <http://localhost:8000/docs> (o el puerto que hayas puesto
+  en `API_PORT`)
 
 Las migraciones de la base se aplican solas al arrancar el backend.
 
@@ -83,6 +117,13 @@ uvicorn app.main:app --reload     # http://localhost:8000/docs
 ```bash
 npm install
 npm run dev                        # http://localhost:5173 (redirige /api a localhost:8000)
+```
+
+Si el 8000 está ocupado, levantá la API en otro puerto y avisale al frontend:
+
+```bash
+uvicorn app.main:app --reload --port 8001                # en backend/
+VITE_API_PROXY=http://localhost:8001 npm run dev         # en frontend/
 ```
 
 ## Tests y calidad de código
