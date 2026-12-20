@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-appgastos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-appgastos}
+      POSTGRES_DB: ${POSTGRES_DB:-appgastos}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-appgastos}:${POSTGRES_PASSWORD:-appgastos}@db:5432/${POSTGRES_DB:-appgastos}
+      CURRENCY_CODE: ${CURRENCY_CODE:-PYG}
+      CURRENCY_DECIMALS: ${CURRENCY_DECIMALS:-0}
+      LOCALE: ${LOCALE:-es-PY}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-8000}:8000"
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${WEB_PORT:-8080}:80"
+
+volumes:
+  pgdata:
