@@ -70,6 +70,22 @@ class CategoryRead(CategoryBase):
     id: int
 
 
+class CategoryWithUsage(CategoryRead):
+    """Categoría con la cantidad de movimientos que la usan."""
+
+    usage_count: int = 0
+
+
+class IncomeCategory(CategoryBase, table=True):
+    """Categorías de ingresos (salario, freelance…), separadas de las de gastos."""
+
+    __tablename__ = "income_category"
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(max_length=60, unique=True, index=True)
+    created_at: dt.datetime = Field(default_factory=utcnow)
+
+
 # ---------------------------------------------------------------------------
 # Gastos
 # ---------------------------------------------------------------------------
@@ -119,6 +135,9 @@ class IncomeBase(SQLModel):
         default=True,
         description="Ingreso fijo mensual (salario, alquiler cobrado, etc.)",
     )
+    category_id: int | None = Field(
+        default=None, foreign_key="income_category.id", index=True, ondelete="RESTRICT"
+    )
 
 
 class Income(IncomeBase, table=True):
@@ -135,8 +154,41 @@ class IncomeUpdate(SQLModel):
     date: dt.date | None = None
     description: str | None = Field(default=None, min_length=1, max_length=255)
     is_recurring: bool | None = None
+    category_id: int | None = None
 
 
 class IncomeRead(IncomeBase):
     id: int
     amount: Money
+
+
+# ---------------------------------------------------------------------------
+# Copia de movimientos frecuentes y sugerencias
+# ---------------------------------------------------------------------------
+class RecurringCandidate(SQLModel):
+    """Movimiento frecuente del mes anterior que se copiaría al mes indicado."""
+
+    source_id: int
+    description: str
+    category_id: int | None = None
+    amount: Money
+    date: dt.date
+
+
+class CopyItem(SQLModel):
+    source_id: int
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+
+
+class CopyRecurringRequest(SQLModel):
+    """Qué copiar y con qué monto. Sin cuerpo se copian todos tal como estaban."""
+
+    items: list[CopyItem]
+
+
+class Suggestion(SQLModel):
+    description: str
+    category_id: int | None = None
+    amount: Money
+    is_recurring: bool
+    uses: int

@@ -1,6 +1,10 @@
 # Entorno
 .env
 
+# Copias de seguridad de la base (la carpeta se versiona vacía)
+backups/*
+!backups/.gitkeep
+
 # Python
 __pycache__/
 *.py[cod]

@@ -1,11 +1,15 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import DescriptionInput from "../components/DescriptionInput";
+import ExportDialog from "../components/ExportDialog";
 import MoneyInput from "../components/MoneyInput";
+import RecurringReview from "../components/RecurringReview";
 import { useToast } from "../components/toast";
 import { EmptyState, MonthPicker, PageHeader, SearchInput, SortableTh, Status } from "../components/ui";
 import { currentMonth, defaultDateFor, normalizeText, useFormat } from "../format";
 import { notifyDataChanged, useAsync, useSort, useUrlParams } from "../hooks";
-import type { Expense, ExpenseInput } from "../types";
+import type { Expense, ExpenseInput, Suggestion } from "../types";
 
 const emptyForm = (month: string, categoryId?: number): ExpenseInput => ({
   amount: 0,
@@ -29,6 +33,18 @@ export default function Expenses() {
   const categories = useAsync(() => api.categories(), []);
   const expenses = useAsync(() => api.expenses({ month }), [month]);
   const descriptionRef = useRef<HTMLInputElement>(null);
+  const [dialog, setDialog] = useState<"review" | "export" | null>(null);
+  // Última descripción que completó el formulario, para no pisar lo que el usuario ajuste después.
+  const autofilled = useRef("");
+
+  // El botón "+ Gasto" del celular llega con { nuevo: true } para dejar el formulario listo.
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!(location.state as { nuevo?: boolean } | null)?.nuevo) return;
+    descriptionRef.current?.focus();
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [location.key]);
 
   const [form, setForm] = useState<ExpenseInput>(emptyForm(month));
   const [editing, setEditing] = useState<number | null>(null);
@@ -61,8 +77,20 @@ export default function Expenses() {
   const total = items.reduce((sum, e) => sum + e.amount, 0);
   const recurringTotal = items.filter((e) => e.is_recurring).reduce((sum, e) => sum + e.amount, 0);
 
+  function autofill(match: Suggestion) {
+    if (editing !== null || autofilled.current === match.description) return;
+    autofilled.current = match.description;
+    setForm((current) => ({
+      ...current,
+      category_id: match.category_id ?? current.category_id,
+      amount: current.amount || match.amount,
+      is_recurring: match.is_recurring,
+    }));
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    autofilled.current = "";
     try {
       if (editing === null) await api.createExpense(form);
       else await api.updateExpense(editing, form);
@@ -77,6 +105,7 @@ export default function Expenses() {
 
   function edit(expense: Expense) {
     const { id, ...rest } = expense;
+    autofilled.current = "";
     setEditing(id);
     setForm(rest);
   }
@@ -99,36 +128,28 @@ export default function Expenses() {
     }
   }
 
-  async function copyRecurring() {
-    try {
-      const created = await api.copyRecurringExpenses(month);
-      notify({
-        text: created.length
-          ? `Se copiaron ${created.length} gasto(s) frecuente(s) del mes anterior.`
-          : "No había gastos frecuentes nuevos para copiar.",
-      });
-      expenses.reload();
-    } catch (err) {
-      notify({ type: "error", text: (err as Error).message });
-    }
-  }
-
   return (
     <>
       <PageHeader title="Gastos">
         <MonthPicker value={month} onChange={(value) => updateParams({ mes: value })} />
-        <button type="button" onClick={copyRecurring}>Copiar frecuentes del mes anterior</button>
+        <button type="button" className="ghost" onClick={() => setDialog("export")}>Exportar CSV</button>
+        <button type="button" onClick={() => setDialog("review")}>Copiar frecuentes del mes anterior</button>
       </PageHeader>
+      {dialog === "review" && (
+        <RecurringReview kind="expense" month={month} categories={categories.data ?? []} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "export" && <ExportDialog kind="expenses" month={month} onClose={() => setDialog(null)} />}
 
       <form className="card form-grid" onSubmit={submit}>
         <h2 className="span-all">{editing === null ? "Nuevo gasto" : "Editar gasto"}</h2>
         <label>
           Descripción
-          <input
-            ref={descriptionRef}
-            required
+          <DescriptionInput
+            kind="expense"
+            inputRef={descriptionRef}
             value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            onChange={(description) => setForm((current) => ({ ...current, description }))}
+            onMatch={autofill}
           />
         </label>
         <label>
@@ -205,11 +226,11 @@ export default function Expenses() {
           ) : (
             <EmptyState message={`No hay gastos en ${fmt.month(month)}.`}>
               <button type="button" onClick={() => descriptionRef.current?.focus()}>Cargar el primero</button>
-              <button type="button" className="ghost" onClick={copyRecurring}>Copiar frecuentes del mes anterior</button>
+              <button type="button" className="ghost" onClick={() => setDialog("review")}>Copiar frecuentes del mes anterior</button>
             </EmptyState>
           ))
         ) : (
-          <table>
+          <table className="cards">
             <thead>
               <tr>
                 <SortableTh column="fecha" sort={sort}>Fecha</SortableTh>
@@ -225,13 +246,13 @@ export default function Expenses() {
                 const category = categoryById.get(e.category_id);
                 return (
                   <tr key={e.id} className={editing === e.id ? "selected" : ""}>
-                    <td>{fmt.date(e.date)}</td>
-                    <td>{e.description}</td>
-                    <td>
+                    <td className="col-date">{fmt.date(e.date)}</td>
+                    <td className="col-title">{e.description}</td>
+                    <td className="col-cat">
                       <span className="dot" style={{ background: category?.color ?? "#ccc" }} /> {category?.name}
                     </td>
-                    <td>{e.is_recurring ? <span className="tag">Frecuente</span> : "Variable"}</td>
-                    <td className="num">{fmt.money(e.amount)}</td>
+                    <td className="col-type">{e.is_recurring ? <span className="tag">Frecuente</span> : "Variable"}</td>
+                    <td className="col-amount num">{fmt.money(e.amount)}</td>
                     <td className="row-actions">
                       <button type="button" className="ghost" onClick={() => edit(e)}>Editar</button>
                       <button type="button" className="ghost danger" onClick={() => remove(e)}>Eliminar</button>

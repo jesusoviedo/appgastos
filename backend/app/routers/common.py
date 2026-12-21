@@ -1,6 +1,8 @@
 from typing import Annotated
 
 from fastapi import HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session
 
 from app.periods import Month
 
@@ -15,3 +17,19 @@ def parse_month(value: str) -> Month:
         return Month.parse(value)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+
+def commit_category(session: Session) -> None:
+    """Confirma los cambios de una categoría; el nombre es único."""
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Ya existe una categoría con ese nombre"
+        ) from exc
+
+
+def escape_like(text: str) -> str:
+    """Escapa los comodines de LIKE para buscar el texto tal cual (con escape='\\')."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

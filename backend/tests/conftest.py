@@ -14,7 +14,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.db import get_session
 from app.main import app
-from app.seed import ensure_default_categories
+from app.seed import ensure_default_categories, ensure_default_income_categories
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite://")
 
@@ -40,6 +40,7 @@ def engine():
 def session(engine) -> Iterator[Session]:
     with Session(engine) as session:
         ensure_default_categories(session)
+        ensure_default_income_categories(session)
         yield session
 
 
@@ -53,3 +54,8 @@ def client(session: Session) -> Iterator[TestClient]:
 @pytest.fixture
 def category_id(client: TestClient) -> int:
     return client.get("/api/categories").json()[0]["id"]
+
+
+@pytest.fixture
+def income_category_id(client: TestClient) -> int:
+    return client.get("/api/income-categories").json()[0]["id"]

@@ -9,6 +9,8 @@ export interface Category {
   name: string;
   color: string;
   description: string | null;
+  /** Cantidad de movimientos que usan la categoría (solo en los listados). */
+  usage_count?: number;
 }
 
 export interface Expense {
@@ -28,6 +30,7 @@ export interface Income {
   date: string;
   description: string;
   is_recurring: boolean;
+  category_id: number | null;
 }
 
 export type IncomeInput = Omit<Income, "id">;
@@ -146,4 +149,21 @@ export interface Projection {
     average_monthly_expense: number;
     recurring_monthly: number;
   };
+}
+
+/** Movimiento frecuente del mes anterior que se copiaría al mes elegido. */
+export interface RecurringCandidate {
+  source_id: number;
+  description: string;
+  category_id: number | null;
+  amount: number;
+  date: string;
+}
+
+export interface Suggestion {
+  description: string;
+  category_id: number | null;
+  amount: number;
+  is_recurring: boolean;
+  uses: number;
 }

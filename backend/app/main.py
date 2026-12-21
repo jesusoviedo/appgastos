@@ -9,14 +9,20 @@ from sqlmodel import Session
 
 from app.config import get_settings
 from app.db import engine
-from app.routers import categories, expenses, incomes, reports
-from app.seed import ensure_default_categories, is_empty, seed_demo_data
+from app.routers import categories, expenses, income_categories, incomes, reports
+from app.seed import (
+    ensure_default_categories,
+    ensure_default_income_categories,
+    is_empty,
+    seed_demo_data,
+)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     with Session(engine) as session:
         ensure_default_categories(session)
+        ensure_default_income_categories(session)
         if get_settings().seed_demo_data and is_empty(session):
             seed_demo_data(session)
     yield
@@ -36,7 +42,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for module in (categories, expenses, incomes, reports):
+    for module in (categories, income_categories, expenses, incomes, reports):
         app.include_router(module.router)
 
     @app.get("/api/health", tags=["Sistema"])

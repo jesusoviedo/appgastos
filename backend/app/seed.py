@@ -13,7 +13,7 @@ from decimal import Decimal
 from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
-from app.models import Category, Expense, Income
+from app.models import Category, Expense, Income, IncomeCategory
 from app.periods import Month, same_day_in_month
 
 DEFAULT_CATEGORIES: list[tuple[str, str, str]] = [
@@ -30,12 +30,29 @@ DEFAULT_CATEGORIES: list[tuple[str, str, str]] = [
 ]
 
 
+DEFAULT_INCOME_CATEGORIES: list[tuple[str, str, str]] = [
+    ("Salario", "#2e9e5b", "Sueldo, aguinaldo y bonos"),
+    ("Freelance", "#5470c6", "Trabajos por cuenta propia"),
+    ("Inversiones", "#fac858", "Intereses, dividendos y alquileres cobrados"),
+    ("Otros ingresos", "#7f7f7f", "Ventas, regalos y otros"),
+]
+
+
 def ensure_default_categories(session: Session) -> None:
     """Crea las categorías por defecto si todavía no hay ninguna."""
     if session.exec(select(func.count()).select_from(Category)).one():
         return
     for name, color, description in DEFAULT_CATEGORIES:
         session.add(Category(name=name, color=color, description=description))
+    session.commit()
+
+
+def ensure_default_income_categories(session: Session) -> None:
+    """Crea las categorías de ingresos por defecto si todavía no hay ninguna."""
+    if session.exec(select(func.count()).select_from(IncomeCategory)).one():
+        return
+    for name, color, description in DEFAULT_INCOME_CATEGORIES:
+        session.add(IncomeCategory(name=name, color=color, description=description))
     session.commit()
 
 
@@ -53,7 +70,9 @@ def _money(value: float) -> Decimal:
 def seed_demo_data(session: Session, months: int = 26, today: dt.date | None = None) -> None:
     """Genera `months` meses de movimientos hasta el mes actual (incluido)."""
     ensure_default_categories(session)
+    ensure_default_income_categories(session)
     cats = {c.name: c.id for c in session.exec(select(Category))}
+    income_cats = {c.name: c.id for c in session.exec(select(IncomeCategory))}
     rng = random.Random(42)
     today = today or dt.date.today()
     current = Month.of(today)
@@ -95,6 +114,7 @@ def seed_demo_data(session: Session, months: int = 26, today: dt.date | None = N
                 date=month.start,
                 description="Salario",
                 is_recurring=True,
+                category_id=income_cats["Salario"],
             )
         )
         if month.month == 12 and same_day_in_month(dt.date(2000, 1, 20), month) <= today:
@@ -104,6 +124,7 @@ def seed_demo_data(session: Session, months: int = 26, today: dt.date | None = N
                     date=same_day_in_month(dt.date(2000, 1, 20), month),
                     description="Aguinaldo",
                     is_recurring=False,
+                    category_id=income_cats["Salario"],
                 )
             )
         if rng.random() < 0.3 and same_day_in_month(dt.date(2000, 1, 15), month) <= today:
@@ -113,6 +134,7 @@ def seed_demo_data(session: Session, months: int = 26, today: dt.date | None = N
                     date=same_day_in_month(dt.date(2000, 1, 15), month),
                     description="Trabajo freelance",
                     is_recurring=False,
+                    category_id=income_cats["Freelance"],
                 )
             )
 

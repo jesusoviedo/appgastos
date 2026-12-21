@@ -8,9 +8,18 @@ máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
 ## Qué hace
 
 - **Gastos**: cargá monto, fecha, descripción y categoría, y marcá si es un **gasto frecuente**
-  (alquiler, servicios, cuotas). Un botón copia los gastos frecuentes del mes anterior al mes actual.
-- **Categorías**: creá, editá y borrá categorías con su color. Arranca con 10 categorías por defecto.
-- **Ingresos**: cargá tus ingresos mensuales (fijos o extras) y copiá los fijos del mes anterior.
+  (alquiler, servicios, cuotas). Al escribir una descripción ya usada se completan la categoría y el
+  monto. Un botón te muestra los gastos frecuentes del mes anterior para ajustar montos o quitar
+  alguno antes de copiarlos al mes actual.
+- **Categorías**: creá, editá y borrá categorías con su color, tanto de gastos (10 por defecto) como
+  de ingresos (4 por defecto, opcionales). Al borrar una categoría con movimientos, elegís a cuál
+  se mueven.
+- **Ingresos**: cargá tus ingresos mensuales (fijos o extras), con categoría opcional, y copiá los
+  fijos del mes anterior revisándolos antes.
+- **Exportar a CSV** los gastos o ingresos de un mes, un año o todo el historial (se abre directo en
+  Excel y LibreOffice).
+- **Celular**: barra de navegación inferior, botón «+ Gasto» siempre a mano y listas en tarjetas.
+- **Copias de seguridad** automáticas de la base de datos (ver más abajo).
 - **Resumen mensual**: ingresos, gastos, balance y tasa de ahorro, comparados con el **mes anterior**
   y con el **mismo mes del año anterior**, en total y por categoría.
 - **Vista anual**: gasto mes a mes apilado por categoría y comparación con el año anterior.
@@ -100,8 +109,32 @@ docker compose exec backend python -m app.seed --reset  # borra gastos e ingreso
 ```bash
 docker compose logs -f backend   # ver logs de la API
 docker compose down              # apagar (los datos quedan en el volumen pgdata)
-docker compose down -v           # apagar y borrar la base
+docker compose down -v           # apagar y borrar la base (¡también borra los datos!)
 ```
+
+### Copias de seguridad
+
+El servicio `backup` guarda en `./backups` una copia comprimida de la base (`appgastos-AAAAMMDD-HHMMSS.sql.gz`)
+al arrancar y luego cada 24 horas, y conserva las últimas 14. Se ajusta en `.env`:
+
+| Variable | Qué hace | Por defecto |
+| --- | --- | --- |
+| `BACKUP_KEEP` | Cuántas copias se conservan | `14` |
+| `BACKUP_INTERVAL_HOURS` | Cada cuántas horas se hace una copia | `24` |
+| `BACKUP_DIR` | Carpeta donde se guardan | `./backups` |
+| `BACKUP_UID` / `BACKUP_GID` | Usuario y grupo dueños de los archivos (el resultado de `id -u` / `id -g`) | `1000` |
+
+Si tu usuario no es el 1000, definí `BACKUP_UID` y `BACKUP_GID` para poder leer y borrar las copias
+sin `sudo`. La carpeta `backups/` está ignorada por git; guardá copias también fuera de tu máquina
+si los datos te importan.
+
+**Restaurar** una copia (reemplaza los datos actuales):
+
+```bash
+gunzip -c backups/appgastos-20261220-030000.sql.gz | docker compose exec -T db psql -U appgastos -d appgastos
+```
+
+(Si cambiaste `POSTGRES_USER` o `POSTGRES_DB` en `.env`, usá esos valores.)
 
 ## Desarrollo sin Docker
 
@@ -167,14 +200,21 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
-| GET/POST | `/api/categories` | Listar y crear categorías |
-| PATCH/DELETE | `/api/categories/{id}` | Editar y borrar (no deja borrar si tiene gastos) |
+| GET/POST | `/api/categories` | Listar (con la cantidad de gastos de cada una) y crear categorías |
+| PATCH/DELETE | `/api/categories/{id}` | Editar y borrar; con gastos exige `?reassign_to=<id>` para moverlos |
+| GET/POST | `/api/income-categories` | Categorías de ingresos (misma forma que las de gastos) |
+| PATCH/DELETE | `/api/income-categories/{id}` | Editar y borrar; con ingresos usá `?reassign_to=<id>` o `?clear=true` |
 | GET/POST | `/api/expenses` | Listar (filtros `month=YYYY-MM`, `category_id`, `is_recurring`) y crear |
 | PATCH/DELETE | `/api/expenses/{id}` | Editar y borrar |
-| POST | `/api/expenses/copy-recurring?month=YYYY-MM` | Copia los gastos frecuentes del mes anterior |
+| GET | `/api/expenses/copy-recurring?month=YYYY-MM` | Qué gastos frecuentes se copiarían al mes (para revisar) |
+| POST | `/api/expenses/copy-recurring?month=YYYY-MM` | Los copia; con cuerpo `{"items": [{"source_id", "amount"}]}` copia solo esos, con ese monto |
+| GET | `/api/expenses/suggestions?q=texto` | Descripciones ya usadas, con su categoría y monto más recientes |
+| GET | `/api/expenses/export?start=YYYY-MM-DD&end=YYYY-MM-DD` | CSV de gastos (ambas fechas son opcionales) |
 | GET/POST | `/api/incomes` | Listar y crear ingresos |
 | PATCH/DELETE | `/api/incomes/{id}` | Editar y borrar |
-| POST | `/api/incomes/copy-recurring?month=YYYY-MM` | Copia los ingresos fijos del mes anterior |
+| GET/POST | `/api/incomes/copy-recurring?month=YYYY-MM` | Ver y copiar los ingresos fijos del mes anterior (igual que en gastos) |
+| GET | `/api/incomes/suggestions?q=texto` | Sugerencias de descripción para ingresos |
+| GET | `/api/incomes/export?start=…&end=…` | CSV de ingresos |
 | GET | `/api/reports/monthly?month=YYYY-MM` | Resumen del mes con comparaciones |
 | GET | `/api/reports/yearly?year=YYYY` | Resumen anual |
 | GET | `/api/reports/trend?month=YYYY-MM&months=12` | Serie de los últimos N meses |
@@ -201,6 +241,8 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 │       ├── pages/             # pantallas
 │       ├── components/        # gráfico ECharts y componentes comunes
 │       └── api.ts             # cliente de la API
+├── docker/backup.sh           # script del servicio de copias de seguridad
+├── backups/                   # copias de la base (ignoradas por git)
 ├── docker-compose.yml
 └── .env.example
 ```

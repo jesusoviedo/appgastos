@@ -31,6 +31,26 @@ services:
     ports:
       - "${API_PORT:-8000}:8000"
 
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    # Con tu usuario, para que puedas leer y borrar los archivos de ./backups sin sudo.
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-appgastos}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-appgastos}
+      PGDATABASE: ${POSTGRES_DB:-appgastos}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+    volumes:
+      - ./docker/backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
     restart: unless-stopped
