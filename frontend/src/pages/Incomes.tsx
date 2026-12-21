@@ -2,11 +2,11 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import DescriptionInput from "../components/DescriptionInput";
 import ExportDialog from "../components/ExportDialog";
-import MoneyInput from "../components/MoneyInput";
+import CurrencyFields from "../components/CurrencyFields";
 import RecurringReview from "../components/RecurringReview";
 import { useToast } from "../components/toast";
 import { EmptyState, MonthPicker, PageHeader, SearchInput, SortableTh, Status } from "../components/ui";
-import { currentMonth, defaultDateFor, normalizeText, useFormat } from "../format";
+import { baseAmount, currentMonth, defaultDateFor, normalizeText, useFormat } from "../format";
 import { notifyDataChanged, useAsync, useSort, useUrlParams } from "../hooks";
 import type { Income, IncomeInput, Suggestion } from "../types";
 
@@ -16,6 +16,9 @@ const emptyForm = (month: string): IncomeInput => ({
   description: "",
   is_recurring: true,
   category_id: null,
+  account_id: null,
+  currency: null,
+  exchange_rate: null,
 });
 
 export default function Incomes() {
@@ -34,6 +37,8 @@ export default function Incomes() {
   const autofilled = useRef("");
   const incomes = useAsync(() => api.incomes({ month }), [month]);
   const categories = useAsync(() => api.incomeCategories(), []);
+  const accounts = useAsync(() => api.accounts(), []);
+  const accountById = new Map((accounts.data ?? []).map((a) => [a.id, a]));
   const categoryById = new Map((categories.data ?? []).map((c) => [c.id, c]));
   const [form, setForm] = useState<IncomeInput>(emptyForm(month));
   const [editing, setEditing] = useState<number | null>(null);
@@ -53,7 +58,7 @@ export default function Incomes() {
         "es",
       ),
     tipo: (a, b) => Number(b.is_recurring) - Number(a.is_recurring),
-    monto: (a, b) => a.amount - b.amount,
+    monto: (a, b) => baseAmount(a) - baseAmount(b),
   };
   const matchesCategory = (i: Income) =>
     categoryFilter === "" || (categoryFilter === "sin" ? i.category_id === null : i.category_id === Number(categoryFilter));
@@ -61,7 +66,7 @@ export default function Incomes() {
   const items = monthItems
     .filter((i) => matchesCategory(i) && normalizeText(i.description).includes(needle))
     .sort((a, b) => compare[sort.key](a, b) * (sort.dir === "asc" ? 1 : -1));
-  const total = items.reduce((sum, i) => sum + i.amount, 0);
+  const total = items.reduce((sum, i) => sum + baseAmount(i), 0);
 
   function autofill(match: Suggestion) {
     if (editing !== null || autofilled.current === match.description) return;
@@ -103,7 +108,7 @@ export default function Incomes() {
       if (editing === id) setEditing(null);
       incomes.reload();
       notify({
-        text: `Se eliminó "${income.description}" (${fmt.money(income.amount)}).`,
+        text: `Se eliminó "${income.description}" (${fmt.moneyIn(income.amount, income.currency)}).`,
         undo: async () => {
           await api.createIncome(data);
           notifyDataChanged();
@@ -139,10 +144,7 @@ export default function Incomes() {
             onMatch={autofill}
           />
         </label>
-        <label>
-          Monto
-          <MoneyInput required value={form.amount} onChange={(amount) => setForm({ ...form, amount })} />
-        </label>
+        <CurrencyFields value={form} onChange={(patch) => setForm((current) => ({ ...current, ...patch }))} />
         <label>
           Fecha
           <input required type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
@@ -156,6 +158,18 @@ export default function Incomes() {
             <option value="">Sin categoría</option>
             {(categories.data ?? []).map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Cuenta
+          <select
+            value={form.account_id ?? ""}
+            onChange={(e) => setForm({ ...form, account_id: e.target.value ? Number(e.target.value) : null })}
+          >
+            <option value="">Sin cuenta</option>
+            {(accounts.data ?? []).map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>
         </label>
@@ -225,7 +239,12 @@ export default function Incomes() {
                 return (
                 <tr key={i.id} className={editing === i.id ? "selected" : ""}>
                   <td className="col-date">{fmt.date(i.date)}</td>
-                  <td className="col-title">{i.description}</td>
+                  <td className="col-title">
+                    {i.description}
+                    {accountById.get(i.account_id ?? 0) && (
+                      <span className="muted small"> · {accountById.get(i.account_id ?? 0)?.name}</span>
+                    )}
+                  </td>
                   <td className="col-cat">
                     {category ? (
                       <>
@@ -236,7 +255,10 @@ export default function Incomes() {
                     )}
                   </td>
                   <td className="col-type">{i.is_recurring ? <span className="tag">Fijo</span> : "Extra"}</td>
-                  <td className="col-amount num">{fmt.money(i.amount)}</td>
+                  <td className="col-amount num">
+                    {fmt.moneyIn(i.amount, i.currency)}
+                    {i.currency && <div className="muted small">{fmt.money(baseAmount(i))}</div>}
+                  </td>
                   <td className="row-actions">
                     <button type="button" className="ghost" onClick={() => edit(i)}>Editar</button>
                     <button type="button" className="ghost danger" onClick={() => remove(i)}>Eliminar</button>

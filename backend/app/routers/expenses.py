@@ -3,15 +3,19 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, select
 
+from app.config import get_settings
 from app.db import get_session
 from app.models import (
+    Account,
     Category,
     CopyRecurringRequest,
     Expense,
     ExpenseCreate,
     ExpenseRead,
+    ExpenseTag,
     ExpenseUpdate,
     RecurringCandidate,
     Suggestion,
@@ -19,7 +23,9 @@ from app.models import (
 from app.periods import Month, same_day_in_month
 from app.routers.common import MonthQuery, OptionalMonthQuery, escape_like, parse_month
 from app.services.export import csv_response, export_filename, format_amount, safe_cell
+from app.services.money import apply_currency_changes, normalize_currency, to_base
 from app.services.suggestions import build_suggestions
+from app.services.tags import resolve_tags
 
 router = APIRouter(prefix="/api/expenses", tags=["Gastos"])
 
@@ -34,6 +40,11 @@ def _get_or_404(session: Session, expense_id: int) -> Expense:
 def _check_category(session: Session, category_id: int) -> None:
     if session.get(Category, category_id) is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "La categoría no existe")
+
+
+def _check_account(session: Session, account_id: int | None) -> None:
+    if account_id is not None and session.get(Account, account_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "La cuenta no existe")
 
 
 @router.get("/suggestions", response_model=list[Suggestion])
@@ -60,25 +71,47 @@ def export_expenses(
     """Descarga los gastos (entre `start` y `end`, ambos incluidos) como CSV."""
     if start and end and start > end:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "La fecha inicial es posterior")
-    query = select(Expense).order_by(col(Expense.date), col(Expense.id))
+    query = (
+        select(Expense)
+        .options(selectinload(Expense.tags))  # type: ignore[arg-type]
+        .order_by(col(Expense.date), col(Expense.id))
+    )
     if start:
         query = query.where(Expense.date >= start)
     if end:
         query = query.where(Expense.date <= end)
     names = {c.id: c.name for c in session.exec(select(Category))}
+    accounts = {a.id: a.name for a in session.exec(select(Account))}
+    base = get_settings().currency_code
     rows = [
         [
             e.date.isoformat(),
             safe_cell(e.description),
             safe_cell(names.get(e.category_id, "")),
+            safe_cell(", ".join(sorted(t.name for t in e.tags))),
+            safe_cell(accounts.get(e.account_id, "") if e.account_id else ""),
             "Frecuente" if e.is_recurring else "Variable",
             format_amount(e.amount),
+            e.currency or base,
+            format_amount(e.exchange_rate or Decimal(1)),
+            format_amount(to_base(e.amount, e.exchange_rate)),
         ]
         for e in session.exec(query)
     ]
     return csv_response(
         export_filename("gastos", start, end),
-        ["Fecha", "Descripción", "Categoría", "Tipo", "Monto"],
+        [
+            "Fecha",
+            "Descripción",
+            "Categoría",
+            "Etiquetas",
+            "Cuenta",
+            "Tipo",
+            "Monto",
+            "Moneda",
+            "Cotización",
+            f"Monto en {base}",
+        ],
         rows,
     )
 
@@ -88,10 +121,12 @@ def list_expenses(
     month: OptionalMonthQuery = None,
     category_id: int | None = None,
     is_recurring: bool | None = None,
+    tag_id: int | None = None,
+    account_id: int | None = None,
     session: Session = Depends(get_session),
 ) -> list[Expense]:
-    """Lista gastos, opcionalmente filtrados por mes (YYYY-MM), categoría o tipo."""
-    query = select(Expense)
+    """Lista gastos; filtra por mes (YYYY-MM), categoría, tipo, etiqueta o cuenta."""
+    query = select(Expense).options(selectinload(Expense.tags))  # type: ignore[arg-type]
     if month:
         period = parse_month(month)
         query = query.where(Expense.date >= period.start, Expense.date < period.end)
@@ -99,6 +134,12 @@ def list_expenses(
         query = query.where(Expense.category_id == category_id)
     if is_recurring is not None:
         query = query.where(Expense.is_recurring == is_recurring)
+    if tag_id is not None:
+        query = query.where(
+            col(Expense.id).in_(select(ExpenseTag.expense_id).where(ExpenseTag.tag_id == tag_id))
+        )
+    if account_id is not None:
+        query = query.where(Expense.account_id == account_id)
     query = query.order_by(col(Expense.date).desc(), col(Expense.id).desc())
     return list(session.exec(query))
 
@@ -106,7 +147,13 @@ def list_expenses(
 @router.post("", response_model=ExpenseRead, status_code=status.HTTP_201_CREATED)
 def create_expense(data: ExpenseCreate, session: Session = Depends(get_session)) -> Expense:
     _check_category(session, data.category_id)
-    expense = Expense.model_validate(data)
+    _check_account(session, data.account_id)
+    values = data.model_dump(exclude={"tags"})
+    values["currency"], values["exchange_rate"] = normalize_currency(
+        data.currency, data.exchange_rate
+    )
+    expense = Expense.model_validate(values)
+    expense.tags = resolve_tags(session, data.tags)
     session.add(expense)
     session.commit()
     session.refresh(expense)
@@ -119,9 +166,14 @@ def update_expense(
 ) -> Expense:
     expense = _get_or_404(session, expense_id)
     changes = data.model_dump(exclude_unset=True)
+    tag_names = changes.pop("tags", None)
     if changes.get("category_id") is not None:
         _check_category(session, changes["category_id"])
+    _check_account(session, changes.get("account_id"))
+    apply_currency_changes(changes, expense)
     expense.sqlmodel_update(changes)
+    if tag_names is not None:
+        expense.tags = resolve_tags(session, tag_names)
     session.add(expense)
     session.commit()
     session.refresh(expense)
@@ -172,6 +224,7 @@ def preview_copy_recurring(
             description=item.description,
             category_id=item.category_id,
             amount=item.amount,
+            currency=item.currency,
             date=date,
         )
         for item, date in _pending_recurring(session, parse_month(month))
@@ -197,15 +250,18 @@ def copy_recurring_expenses(
     for item, date in _pending_recurring(session, parse_month(month)):
         if amounts is not None and item.id not in amounts:
             continue
-        created.append(
-            Expense(
-                amount=item.amount if amounts is None else amounts[item.id],
-                date=date,
-                description=item.description,
-                category_id=item.category_id,
-                is_recurring=True,
-            )
+        copy = Expense(
+            amount=item.amount if amounts is None else amounts[item.id],
+            date=date,
+            description=item.description,
+            category_id=item.category_id,
+            is_recurring=True,
+            account_id=item.account_id,
+            currency=item.currency,
+            exchange_rate=item.exchange_rate,
         )
+        copy.tags = list(item.tags)
+        created.append(copy)
     session.add_all(created)
     session.commit()
     for expense in created:

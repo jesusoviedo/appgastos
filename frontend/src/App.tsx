@@ -1,11 +1,16 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import Accounts from "./pages/Accounts";
+import Budgets from "./pages/Budgets";
 import Categories from "./pages/Categories";
 import Compare from "./pages/Compare";
 import Dashboard from "./pages/Dashboard";
 import Expenses from "./pages/Expenses";
+import ImportPage from "./pages/Import";
 import Incomes from "./pages/Incomes";
 import ProjectionPage from "./pages/Projection";
+import TagDetailPage from "./pages/TagDetail";
+import Tags from "./pages/Tags";
 import Yearly from "./pages/Yearly";
 
 const LINKS = [
@@ -15,14 +20,24 @@ const LINKS = [
   { to: "/proyeccion", label: "Proyección" },
   { to: "/gastos", label: "Gastos" },
   { to: "/ingresos", label: "Ingresos" },
+  { to: "/presupuestos", label: "Presupuestos" },
+  { to: "/cuentas", label: "Cuentas" },
   { to: "/categorias", label: "Categorías" },
+  { to: "/etiquetas", label: "Etiquetas" },
+  { to: "/importar", label: "Importar" },
 ];
+
+/** Primer enlace de cada grupo del menú lateral: informes, movimientos y organización. */
+const GROUP_START = new Set(["/gastos", "/categorias"]);
+
+/** En el celular, Resumen, Gastos e Ingresos van en la barra inferior y el resto en "Más". */
+const PRIMARY = ["/", "/gastos", "/ingresos"];
 
 /** Barra inferior para el celular: lo más usado a mano, el resto en "Más", y un botón para cargar gastos. */
 function MobileNav() {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  const extras = LINKS.slice(1, 4).concat(LINKS[6]);
+  const extras = LINKS.filter((link) => !PRIMARY.includes(link.to));
   const extraActive = extras.some((link) => pathname.startsWith(link.to));
 
   useEffect(() => setOpen(false), [pathname]);
@@ -76,10 +91,13 @@ export default function App() {
     <div className="layout">
       <nav className="sidebar">
         <div className="brand">AppGastos</div>
-        {LINKS.map((link) => (
-          <NavLink key={link.to} to={link.to} end={link.end}>
-            {link.label}
-          </NavLink>
+        {LINKS.map((link, index) => (
+          <Fragment key={link.to}>
+            {GROUP_START.has(link.to) && index > 0 && <hr className="nav-sep" />}
+            <NavLink to={link.to} end={link.end}>
+              {link.label}
+            </NavLink>
+          </Fragment>
         ))}
       </nav>
       <main className="content">
@@ -90,7 +108,12 @@ export default function App() {
           <Route path="/proyeccion" element={<ProjectionPage />} />
           <Route path="/gastos" element={<Expenses />} />
           <Route path="/ingresos" element={<Incomes />} />
+          <Route path="/presupuestos" element={<Budgets />} />
+          <Route path="/cuentas" element={<Accounts />} />
           <Route path="/categorias" element={<Categories />} />
+          <Route path="/etiquetas" element={<Tags />} />
+          <Route path="/etiquetas/:id" element={<TagDetailPage />} />
+          <Route path="/importar" element={<ImportPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

@@ -135,12 +135,15 @@ def test_export_expenses_csv(client: TestClient, category_id: int) -> None:
     assert response.headers["content-type"].startswith("text/csv")
     assert "gastos_2026-04-01_2026-05-31.csv" in response.headers["content-disposition"]
     text = response.content.decode("utf-8")
-    assert text.startswith("\ufeffFecha;Descripción;Categoría;Tipo;Monto\r\n")
+    assert text.startswith(
+        "\ufeffFecha;Descripción;Categoría;Etiquetas;Cuenta;Tipo;Monto;Moneda;Cotización;"
+        "Monto en PYG\r\n"
+    )
     lines = text.split("\r\n")
     assert "2026-04-10;'=SUMA(A1);" in lines[1]
-    assert lines[1].endswith(";Frecuente;1500,50")
+    assert lines[1].endswith(";Frecuente;1500,50;PYG;1;1500,50")
     assert '"Café; con ""comillas"""' in lines[2]
-    assert lines[2].endswith(";100000")
+    assert lines[2].endswith(";100000;PYG;1;100000")
     assert "Fuera de rango" not in text
 
     assert "gastos.csv" in client.get("/api/expenses/export").headers["content-disposition"]
@@ -160,8 +163,8 @@ def test_export_incomes_csv(client: TestClient, income_category_id: int) -> None
     _income(client, description="Venta", is_recurring=False, date="2026-04-02")
     text = client.get("/api/incomes/export").content.decode("utf-8")
     lines = text.split("\r\n")
-    assert lines[1] == f"2026-04-01;Salario;{name};Fijo;9000000"
-    assert lines[2] == "2026-04-02;Venta;;Extra;9000000"
+    assert lines[1] == f"2026-04-01;Salario;{name};;Fijo;9000000;PYG;1;9000000"
+    assert lines[2] == "2026-04-02;Venta;;;Extra;9000000;PYG;1;9000000"
 
 
 # --- Reasignar al eliminar una categoría ----------------------------------------------------------

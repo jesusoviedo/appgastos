@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 export interface ToastOptions {
-  type?: "info" | "error";
+  type?: "info" | "error" | "warning";
   text: string;
   /** Si está, se muestra el botón "Deshacer". */
   undo?: () => Promise<unknown>;
@@ -19,7 +19,7 @@ export function useToast() {
 
 function ToastItem({ toast, onClose }: { toast: Toast; onClose: (id: number) => void }) {
   const notify = useToast();
-  const duration = toast.undo || toast.type === "error" ? 8000 : 4000;
+  const duration = toast.undo || toast.type === "error" || toast.type === "warning" ? 8000 : 4000;
 
   useEffect(() => {
     const timer = window.setTimeout(() => onClose(toast.id), duration);
@@ -36,7 +36,7 @@ function ToastItem({ toast, onClose }: { toast: Toast; onClose: (id: number) => 
   }
 
   return (
-    <div className={`toast ${toast.type ?? "info"}`} role={toast.type === "error" ? "alert" : "status"}>
+    <div className={`toast ${toast.type ?? "info"}`} role={toast.type === "error" || toast.type === "warning" ? "alert" : "status"}>
       <span>{toast.text}</span>
       {toast.undo && (
         <button type="button" className="toast-undo" onClick={undo}>Deshacer</button>

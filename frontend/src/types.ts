@@ -2,6 +2,8 @@ export interface AppConfig {
   currency_code: string;
   currency_decimals: number;
   locale: string;
+  /** Monedas extra habilitadas (además de la principal). */
+  extra_currencies: string[];
 }
 
 export interface Category {
@@ -13,6 +15,12 @@ export interface Category {
   usage_count?: number;
 }
 
+export interface TagRef {
+  id: number;
+  name: string;
+}
+
+/** `currency` y `exchange_rate` en null significan la moneda principal. */
 export interface Expense {
   id: number;
   amount: number;
@@ -20,9 +28,26 @@ export interface Expense {
   description: string;
   category_id: number;
   is_recurring: boolean;
+  account_id: number | null;
+  currency: string | null;
+  exchange_rate: number | null;
+  installment_plan_id: number | null;
+  installment_number: number | null;
+  tags: TagRef[];
 }
 
-export type ExpenseInput = Omit<Expense, "id">;
+/** Lo que se envía al crear o editar: las etiquetas viajan por nombre. */
+export interface ExpenseInput {
+  amount: number;
+  date: string;
+  description: string;
+  category_id: number;
+  is_recurring: boolean;
+  account_id: number | null;
+  currency: string | null;
+  exchange_rate: number | null;
+  tags: string[];
+}
 
 export interface Income {
   id: number;
@@ -31,9 +56,119 @@ export interface Income {
   description: string;
   is_recurring: boolean;
   category_id: number | null;
+  account_id: number | null;
+  currency: string | null;
+  exchange_rate: number | null;
 }
 
 export type IncomeInput = Omit<Income, "id">;
+
+export interface CurrencyInfo {
+  code: string;
+  last_rate: number | null;
+}
+
+export type BudgetLevel = "ok" | "warning" | "over";
+
+export interface BudgetItem {
+  category_id: number;
+  name: string;
+  color: string;
+  limit: number;
+  spent: number;
+  remaining: number;
+  pct: number;
+  level: BudgetLevel;
+}
+
+export interface BudgetStatus {
+  period: string;
+  items: BudgetItem[];
+  total_limit: number;
+  total_spent: number;
+  unbudgeted_spent: number;
+}
+
+export type AccountKind = "cash" | "bank" | "card" | "other";
+
+export interface Account {
+  id: number;
+  name: string;
+  kind: AccountKind;
+  color: string;
+  initial_balance: number;
+  balance: number;
+  usage_count: number;
+}
+
+export type AccountInput = Pick<Account, "name" | "kind" | "color" | "initial_balance">;
+
+export interface Transfer {
+  id: number;
+  date: string;
+  amount: number;
+  from_account_id: number;
+  to_account_id: number;
+  description: string;
+}
+
+export type TransferInput = Omit<Transfer, "id">;
+
+export interface TagSummary extends TagRef {
+  expense_count: number;
+  total: number;
+  first_date: string | null;
+  last_date: string | null;
+}
+
+export interface TagDetail extends TagSummary {
+  by_category: { category_id: number; name: string; color: string; count: number; total: number }[];
+  by_month: Record<string, number>;
+}
+
+export interface InstallmentPlan {
+  id: number;
+  description: string;
+  total_amount: number;
+  count: number;
+  start_date: string;
+  category_id: number;
+  account_id: number | null;
+  currency: string | null;
+  exchange_rate: number | null;
+  paid: number;
+  next_date: string | null;
+  remaining_amount: number;
+  installments: Expense[];
+}
+
+export interface InstallmentInput {
+  description: string;
+  total_amount: number;
+  count: number;
+  start_date: string;
+  category_id: number;
+  account_id: number | null;
+  currency: string | null;
+  exchange_rate: number | null;
+  tags: string[];
+}
+
+export interface ImportRow {
+  kind: "expense" | "income";
+  date: string;
+  description: string;
+  amount: number;
+}
+
+export interface ImportPreviewRow {
+  duplicate: "exact" | "similar" | null;
+  category_id: number | null;
+}
+
+export interface ImportCommitRow extends ImportRow {
+  category_id: number | null;
+}
 
 export interface Totals {
   income: number;
@@ -123,6 +258,8 @@ export interface ForecastPoint {
   upper: number;
   recurring: number;
   variable: number;
+  /** Parte de `variable` que corresponde a cuotas ya registradas. */
+  installments: number;
   income: number;
   balance: number;
   cumulative_balance: number;
@@ -133,7 +270,14 @@ export interface Projection {
   start: string;
   months: number;
   history_months_used: number;
-  history: { period: string; expense: number; income: number; recurring: number; variable: number }[];
+  history: {
+    period: string;
+    expense: number;
+    income: number;
+    recurring: number;
+    variable: number;
+    installments: number;
+  }[];
   forecast: ForecastPoint[];
   by_category: {
     category_id: number;
@@ -158,6 +302,7 @@ export interface RecurringCandidate {
   category_id: number | null;
   amount: number;
   date: string;
+  currency: string | null;
 }
 
 export interface Suggestion {

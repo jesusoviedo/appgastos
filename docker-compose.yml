@@ -24,6 +24,7 @@ services:
       CURRENCY_CODE: ${CURRENCY_CODE:-PYG}
       CURRENCY_DECIMALS: ${CURRENCY_DECIMALS:-0}
       LOCALE: ${LOCALE:-es-PY}
+      EXTRA_CURRENCIES: ${EXTRA_CURRENCIES:-USD}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     depends_on:
       db:

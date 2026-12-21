@@ -4,6 +4,8 @@ El gasto se separa en dos componentes:
 
 * **Frecuente** (gastos marcados como recurrentes): se asume estable y se proyecta con el
   promedio de los últimos 3 meses.
+* **Cuotas** de compras en cuotas: ya están cargadas a futuro, así que se suman tal cual y se
+  excluyen de la historia que aprende el modelo (para no contarlas dos veces).
 * **Variable** (el resto): se proyecta con suavizado exponencial de statsmodels. El modelo
   se elige según cuánta historia haya:
     - 24 meses o más → Holt-Winters con estacionalidad anual.
@@ -22,10 +24,12 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sqlmodel import Session
+from sqlmodel import Session, select
 
+from app.models import Expense
 from app.periods import Month
 from app.services.data import first_data_month, load_categories, load_expenses, monthly_frame
+from app.services.money import to_base
 
 Z_95 = 1.96
 RECENT_MONTHS = 3
@@ -81,6 +85,23 @@ def forecast_variable(series: pd.Series, horizon: int) -> Forecast:
     return Forecast(mean, sigma, name)
 
 
+def known_installments(session: Session, start: Month, months: int) -> dict[str, float]:
+    """Suma de las cuotas ya cargadas en cada mes proyectado (en moneda principal)."""
+    rows = session.exec(
+        select(Expense.date, Expense.amount, Expense.exchange_rate).where(
+            Expense.installment_plan_id.is_not(None),
+            Expense.is_recurring == False,  # noqa: E712
+            Expense.date >= start.start,
+            Expense.date < start.shift(months).start,
+        )
+    )
+    totals: dict[str, float] = {}
+    for date, amount, rate in rows:
+        key = str(Month.of(date))
+        totals[key] = totals.get(key, 0.0) + float(to_base(amount, rate))
+    return totals
+
+
 def project(
     session: Session, months: int, start: Month, history_months: int = 36
 ) -> dict[str, Any]:
@@ -89,13 +110,15 @@ def project(
     first = first_data_month(session)
     if first is None or first > last_history:
         history = pd.DataFrame(
-            columns=["income", "expense", "recurring", "variable", "balance"], dtype=float
+            columns=["income", "expense", "recurring", "variable", "installments", "balance"],
+            dtype=float,
         )
     else:
         first = max(first, last_history.shift(-(history_months - 1)))
         history = monthly_frame(session, first, last_history)
 
-    variable = forecast_variable(history["variable"], months)
+    variable = forecast_variable(history["variable"] - history["installments"], months)
+    installments = known_installments(session, start, months)
     recent = history.tail(RECENT_MONTHS)
     recurring_level = float(recent["recurring"].mean()) if len(recent) else 0.0
     income_level = float(recent["income"].mean()) if len(recent) else 0.0
@@ -105,7 +128,8 @@ def project(
     for h in range(months):
         period = start.shift(h)
         var_mean = max(float(variable.mean[h]), 0.0)
-        expense = recurring_level + var_mean
+        fixed = recurring_level + installments.get(str(period), 0.0)
+        expense = fixed + var_mean
         margin = Z_95 * variable.sigma * math.sqrt(h + 1)
         balance = income_level - expense
         cumulative += balance
@@ -113,9 +137,10 @@ def project(
             {
                 "period": str(period),
                 "expense": round(expense, 2),
-                "lower": round(max(expense - margin, recurring_level), 2),
+                "lower": round(max(expense - margin, fixed), 2),
                 "upper": round(expense + margin, 2),
                 "recurring": round(recurring_level, 2),
+                "installments": round(installments.get(str(period), 0.0), 2),
                 "variable": round(var_mean, 2),
                 "income": round(income_level, 2),
                 "balance": round(balance, 2),
@@ -158,6 +183,7 @@ def project(
                 "income": float(row["income"]),
                 "recurring": float(row["recurring"]),
                 "variable": float(row["variable"]),
+                "installments": float(row["installments"]),
             }
             for period, row in history.iterrows()
         ],

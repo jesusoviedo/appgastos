@@ -12,20 +12,22 @@ interface Props extends Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "o
   /** 0 significa "sin monto": el campo se muestra vacío. */
   value: number;
   onChange: (value: number) => void;
+  /** Decimales fijos del campo (por ejemplo 2 para una moneda extranjera). */
+  decimals?: number;
 }
 
 /** Campo de monto que separa los miles mientras se escribe. */
-export default function MoneyInput({ value, onChange, ...props }: Props) {
+export default function MoneyInput({ value, onChange, decimals: fixedDecimals, ...props }: Props) {
   const config = useContext(ConfigContext);
   const separators = amountSeparators(config.locale);
   // Un monto ya guardado con centavos se muestra completo aunque la moneda no use decimales.
-  const decimals = Math.max(config.currency_decimals, value % 1 ? 2 : 0);
+  const decimals = fixedDecimals ?? Math.max(config.currency_decimals, value % 1 ? 2 : 0);
   const [text, setText] = useState(() => amountToText(value, separators, decimals));
 
   // Sincroniza cuando el monto cambia desde afuera (editar otro registro, limpiar el formulario).
   useLayoutEffect(() => {
     if (amountFromText(text, separators) !== value) setText(amountToText(value, separators, decimals));
-  }, [value, config.locale, config.currency_decimals]);
+  }, [value, config.locale, config.currency_decimals, decimals]);
 
   /** Aplica el formato a `raw` y deja el cursor detrás de la misma cantidad de dígitos. */
   function apply(input: HTMLInputElement, raw: string, caret: number, forwardDelete = false) {

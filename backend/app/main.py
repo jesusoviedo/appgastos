@@ -9,7 +9,19 @@ from sqlmodel import Session
 
 from app.config import get_settings
 from app.db import engine
-from app.routers import categories, expenses, income_categories, incomes, reports
+from app.routers import (
+    accounts,
+    budgets,
+    categories,
+    currencies,
+    expenses,
+    imports,
+    income_categories,
+    incomes,
+    installments,
+    reports,
+    tags,
+)
 from app.seed import (
     ensure_default_categories,
     ensure_default_income_categories,
@@ -42,20 +54,34 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for module in (categories, income_categories, expenses, incomes, reports):
+    for module in (
+        categories,
+        income_categories,
+        expenses,
+        incomes,
+        reports,
+        budgets,
+        accounts,
+        tags,
+        installments,
+        imports,
+        currencies,
+    ):
         app.include_router(module.router)
+    app.include_router(accounts.transfers_router)
 
     @app.get("/api/health", tags=["Sistema"])
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
     @app.get("/api/config", tags=["Sistema"])
-    def config() -> dict[str, str | int]:
+    def config() -> dict[str, str | int | list[str]]:
         """Moneda y formato que usa el frontend para mostrar montos."""
         return {
             "currency_code": settings.currency_code,
             "currency_decimals": settings.currency_decimals,
             "locale": settings.locale,
+            "extra_currencies": settings.extra_currency_list,
         }
 
     return app

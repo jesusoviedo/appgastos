@@ -105,8 +105,10 @@ export default function RecurringReview({ kind, month, categories, onClose }: Pr
                       </td>
                       <td className="col-date">{fmt.date(c.date)}</td>
                       <td className="col-amount num">
+                        {c.currency && <span className="muted small">{c.currency} </span>}
                         <MoneyInput
                           aria-label={`Monto de ${c.description}`}
+                          decimals={c.currency ? 2 : undefined}
                           disabled={off}
                           value={amountOf(c.source_id, c.amount)}
                           onChange={(value) => setAmounts({ ...amounts, [c.source_id]: value })}

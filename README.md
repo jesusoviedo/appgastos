@@ -33,6 +33,21 @@ máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
 - Al eliminar podés **deshacer** desde el aviso, y los montos separan los miles mientras escribís.
 - **Modo oscuro** automático según la preferencia del sistema.
 - Moneda configurable: guaraníes (PYG) sin decimales por defecto.
+- **Presupuestos**: un límite mensual por categoría, con barra de avance (verde, ámbar desde el 80 %,
+  roja al superar el 100 %), avisos al cruzar esos umbrales al cargar un gasto y un panel en el
+  Resumen mensual.
+- **Compras en cuotas**: al cargar un gasto, «Pagar en cuotas» genera una cuota por mes. Se ven en
+  cada mes, entran en la proyección como un monto conocido y se pueden cancelar (solo las pendientes
+  o toda la compra).
+- **Cuentas**: efectivo, bancos y tarjetas, cada una con su saldo (saldo inicial + ingresos − gastos ±
+  transferencias). Los gastos e ingresos pueden asignarse a una cuenta y hay transferencias entre ellas.
+- **Etiquetas**: marcá gastos de distintas categorías con una etiqueta (un viaje, una mudanza) y mirá
+  el total, el desglose y todos los gastos del evento en una pantalla.
+- **Varias monedas**: cada gasto o ingreso puede estar en una moneda extra (por defecto USD) con su
+  cotización, que se guarda en el movimiento; los informes lo convierten a la moneda principal.
+- **Importar extractos** en CSV: el archivo se lee en el navegador, se eligen las columnas (monto con
+  signo o en débito/crédito), se revisa lo que se va a cargar y se detectan los movimientos que ya
+  estaban para no duplicarlos.
 
 ## Stack
 
@@ -178,6 +193,20 @@ npm run build             # chequeo de tipos de TypeScript + build
 
 El workflow `.github/workflows/ci.yml` corre lo mismo en GitHub Actions en cada push y pull request.
 
+## Monedas extra
+
+La moneda principal (`CURRENCY_CODE`) es la de todos los informes. Para cargar movimientos en otras
+monedas, listalas en `EXTRA_CURRENCIES` (separadas por coma, por defecto `USD`) y reiniciá el backend:
+
+```env
+EXTRA_CURRENCIES=USD,BRL,EUR
+```
+
+Al elegir una moneda extra, el formulario pide la **cotización** (cuántas unidades de la moneda
+principal vale una de la extra) y propone la última usada. La cotización queda guardada en cada
+movimiento: los informes, saldos y presupuestos lo cuentan a ese valor y no cambian después. Las
+importaciones de extractos se hacen siempre en la moneda principal.
+
 ## Cómo se calcula la proyección
 
 El gasto se divide en dos partes:
@@ -189,7 +218,9 @@ El gasto se divide en dos partes:
    - 6 a 23 meses: Holt con tendencia amortiguada.
    - Menos de 6 meses: promedio de los últimos meses.
 
-Los ingresos se proyectan con el promedio de los últimos 3 meses. El rango estimado es aproximado
+Las **cuotas** ya registradas no pasan por el modelo: se suman tal cual a los meses en que vencen, y
+se excluyen de la historia con la que se entrena para no repetirlas. Los ingresos se proyectan con
+el promedio de los últimos 3 meses. El rango estimado es aproximado
 (±1,96 desvíos de los residuos del modelo, creciendo con el horizonte). La proyección arranca en el
 mes actual y usa como historia los meses anteriores. El modelo está en
 `backend/app/services/projection.py`, así que es fácil cambiarlo por otro (Prophet, ARIMA, etc.).
@@ -204,7 +235,7 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 | PATCH/DELETE | `/api/categories/{id}` | Editar y borrar; con gastos exige `?reassign_to=<id>` para moverlos |
 | GET/POST | `/api/income-categories` | Categorías de ingresos (misma forma que las de gastos) |
 | PATCH/DELETE | `/api/income-categories/{id}` | Editar y borrar; con ingresos usá `?reassign_to=<id>` o `?clear=true` |
-| GET/POST | `/api/expenses` | Listar (filtros `month=YYYY-MM`, `category_id`, `is_recurring`) y crear |
+| GET/POST | `/api/expenses` | Listar (filtros `month=YYYY-MM`, `category_id`, `is_recurring`, `tag_id`, `account_id`) y crear; admite `currency`, `exchange_rate`, `account_id` y `tags` (nombres) |
 | PATCH/DELETE | `/api/expenses/{id}` | Editar y borrar |
 | GET | `/api/expenses/copy-recurring?month=YYYY-MM` | Qué gastos frecuentes se copiarían al mes (para revisar) |
 | POST | `/api/expenses/copy-recurring?month=YYYY-MM` | Los copia; con cuerpo `{"items": [{"source_id", "amount"}]}` copia solo esos, con ese monto |
@@ -215,6 +246,19 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 | GET/POST | `/api/incomes/copy-recurring?month=YYYY-MM` | Ver y copiar los ingresos fijos del mes anterior (igual que en gastos) |
 | GET | `/api/incomes/suggestions?q=texto` | Sugerencias de descripción para ingresos |
 | GET | `/api/incomes/export?start=…&end=…` | CSV de ingresos |
+| GET | `/api/budgets` · `/api/budgets/status?month=YYYY-MM` | Límites por categoría y su avance en el mes |
+| PUT/DELETE | `/api/budgets/{category_id}` | Fijar (`{"amount"}`) o quitar el límite de una categoría |
+| GET/POST | `/api/accounts` | Cuentas con saldo; crear |
+| PATCH/DELETE | `/api/accounts/{id}` | Editar y borrar; con movimientos usá `?reassign_to=<id>` o `?clear=true` |
+| GET/POST | `/api/transfers` | Transferencias entre cuentas (filtro `month`) |
+| PATCH/DELETE | `/api/transfers/{id}` | Editar y borrar |
+| GET | `/api/tags` · `/api/tags/{id}` | Etiquetas con totales; detalle por categoría y por mes |
+| PATCH/DELETE | `/api/tags/{id}` | Renombrar y borrar (los gastos se conservan) |
+| GET/POST | `/api/installments` | Compras en cuotas; al crear genera un gasto por cuota |
+| GET/DELETE | `/api/installments/{id}` | Detalle; `DELETE ?scope=pending` conserva lo ya vencido |
+| GET | `/api/currencies` | Monedas extra con la última cotización usada |
+| POST | `/api/import/preview` | Marca duplicados (`exact` / `similar`) y sugiere categoría para cada fila |
+| POST | `/api/import/commit` | Crea los movimientos importados en una sola transacción |
 | GET | `/api/reports/monthly?month=YYYY-MM` | Resumen del mes con comparaciones |
 | GET | `/api/reports/yearly?year=YYYY` | Resumen anual |
 | GET | `/api/reports/trend?month=YYYY-MM&months=12` | Serie de los últimos N meses |

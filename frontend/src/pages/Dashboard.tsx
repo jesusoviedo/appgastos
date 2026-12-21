@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import BudgetBar from "../components/BudgetBar";
 import Chart, { type ChartClick, type ChartOption } from "../components/Chart";
 import { Delta, EmptyState, Kpi, MonthPicker, PageHeader, Status } from "../components/ui";
 import { currentMonth, expensesPath, useFormat } from "../format";
@@ -14,6 +15,7 @@ export default function Dashboard() {
 
   const report = useAsync(() => api.monthly(month), [month]);
   const trend = useAsync(() => api.trend(month, 12), [month]);
+  const budgets = useAsync(() => api.budgets(month), [month]);
   const r = report.data;
   const navigate = useNavigate();
   const dark = useDarkMode();
@@ -134,6 +136,34 @@ export default function Dashboard() {
               <Chart option={compareOption} onClick={openBar} />
             </section>
           </div>
+
+          <section className="card">
+            <h2>Presupuestos</h2>
+            {budgets.data && budgets.data.items.length > 0 ? (
+              <>
+                <div className="budget-list">
+                  {[...budgets.data.items]
+                    .sort((a, b) => b.pct - a.pct)
+                    .map((item) => (
+                      <div key={item.category_id}>
+                        <div className="budget-name">
+                          <span className="dot" style={{ background: item.color }} />
+                          <Link to={expensesPath(r.period, item.category_id)}>{item.name}</Link>
+                        </div>
+                        <BudgetBar item={item} />
+                      </div>
+                    ))}
+                </div>
+                <p className="budget-link">
+                  <Link to={`/presupuestos?mes=${r.period}`}>Ajustar presupuestos</Link>
+                </p>
+              </>
+            ) : (
+              <EmptyState message="Todavía no definiste límites mensuales por categoría.">
+                <Link className="button" to={`/presupuestos?mes=${r.period}`}>Definir presupuestos</Link>
+              </EmptyState>
+            )}
+          </section>
 
           <section className="card">
             <h2>Últimos 12 meses</h2>

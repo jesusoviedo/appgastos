@@ -1,12 +1,19 @@
 import { createContext, useContext } from "react";
 import type { AppConfig } from "./types";
 
-export const DEFAULT_CONFIG: AppConfig = { currency_code: "PYG", currency_decimals: 0, locale: "es-PY" };
+export const DEFAULT_CONFIG: AppConfig = {
+  currency_code: "PYG",
+  currency_decimals: 0,
+  locale: "es-PY",
+  extra_currencies: [],
+};
 
 export const ConfigContext = createContext<AppConfig>(DEFAULT_CONFIG);
 
 export interface Formatters {
   money: (value: number) => string;
+  /** Monto en una moneda dada; `null` es la principal. */
+  moneyIn: (value: number, currency: string | null) => string;
   compact: (value: number) => string;
   pct: (value: number | null | undefined) => string;
   month: (period: string) => string;
@@ -30,8 +37,15 @@ export function makeFormatters(config: AppConfig): Formatters {
     const [y, m] = period.split("-").map(Number);
     return new Date(y, m - 1, 1);
   };
+  const foreign = new Map<string, Intl.NumberFormat>();
+  const moneyIn = (value: number, code: string | null) => {
+    if (!code || code === currency) return money.format(value);
+    if (!foreign.has(code)) foreign.set(code, new Intl.NumberFormat(locale, { style: "currency", currency: code }));
+    return foreign.get(code)!.format(value);
+  };
   return {
     money: (v) => money.format(v),
+    moneyIn,
     compact: (v) => compact.format(v),
     pct: (v) => (v === null || v === undefined ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)} %`),
     month: (p) => {
@@ -124,4 +138,14 @@ export function defaultDateFor(period: string): string {
     today.getDate(),
   ).padStart(2, "0")}`;
   return iso.startsWith(period) ? iso : `${period}-01`;
+}
+
+/** Monto de un movimiento convertido a la moneda principal. */
+export function baseAmount(item: { amount: number; exchange_rate: number | null }): number {
+  return item.amount * (item.exchange_rate ?? 1);
+}
+
+/** Ruta a la lista de gastos de un mes con una etiqueta, para seguir un evento. */
+export function tagPath(id: number): string {
+  return `/etiquetas/${id}`;
 }

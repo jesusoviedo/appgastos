@@ -92,7 +92,8 @@ export default function ProjectionPage() {
       yAxis: { type: "value", axisLabel: { formatter: (v: number) => fmt.compact(v) } },
       series: [
         { name: "Gasto frecuente", type: "bar", stack: "gasto", itemStyle: { color: "#5470c6" }, data: fc.map((f) => f.recurring) },
-        { name: "Gasto variable", type: "bar", stack: "gasto", itemStyle: { color: "#fac858" }, data: fc.map((f) => f.variable) },
+        { name: "Gasto variable", type: "bar", stack: "gasto", itemStyle: { color: "#fac858" }, data: fc.map((f) => f.variable - f.installments) },
+        { name: "Cuotas", type: "bar", stack: "gasto", itemStyle: { color: "#9b6bd6" }, data: fc.map((f) => f.installments) },
         { name: "Balance acumulado", type: "line", itemStyle: { color: "#2e9e5b" }, data: fc.map((f) => f.cumulative_balance) },
       ],
     };
