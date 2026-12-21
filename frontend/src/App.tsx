@@ -1,4 +1,5 @@
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Categories from "./pages/Categories";
 import Compare from "./pages/Compare";
 import Dashboard from "./pages/Dashboard";
@@ -18,6 +19,12 @@ const LINKS = [
 ];
 
 export default function App() {
+  // Al cambiar de pantalla (por ejemplo desde un gráfico), se vuelve arriba.
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
   return (
     <div className="layout">
       <nav className="sidebar">

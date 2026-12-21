@@ -1,9 +1,10 @@
-import { type FormEvent, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { MonthPicker, PageHeader, Status } from "../components/ui";
-import { currentMonth, defaultDateFor, useFormat } from "../format";
-import { useAsync } from "../hooks";
+import MoneyInput from "../components/MoneyInput";
+import { useToast } from "../components/toast";
+import { EmptyState, MonthPicker, PageHeader, SearchInput, SortableTh, Status } from "../components/ui";
+import { currentMonth, defaultDateFor, normalizeText, useFormat } from "../format";
+import { notifyDataChanged, useAsync, useSort, useUrlParams } from "../hooks";
 import type { Income, IncomeInput } from "../types";
 
 const emptyForm = (month: string): IncomeInput => ({
@@ -15,18 +16,32 @@ const emptyForm = (month: string): IncomeInput => ({
 
 export default function Incomes() {
   const fmt = useFormat();
-  const [params, setParams] = useSearchParams();
+  const notify = useToast();
+  const [params, updateParams] = useUrlParams();
   const month = params.get("mes") ?? currentMonth();
+  const search = params.get("q") ?? "";
+  const sort = useSort(["fecha", "descripcion", "tipo", "monto"], "fecha");
+  const setSearch = (q: string) => updateParams({ q }, { replace: true });
+  const descriptionRef = useRef<HTMLInputElement>(null);
   const incomes = useAsync(() => api.incomes({ month }), [month]);
   const [form, setForm] = useState<IncomeInput>(emptyForm(month));
   const [editing, setEditing] = useState<number | null>(null);
-  const [message, setMessage] = useState<{ type: "error" | "info"; text: string } | null>(null);
 
   useEffect(() => {
     if (editing === null) setForm(emptyForm(month));
   }, [month, editing]);
 
-  const items = incomes.data ?? [];
+  const monthItems = incomes.data ?? [];
+  const needle = normalizeText(search.trim());
+  const compare: Record<typeof sort.key, (a: Income, b: Income) => number> = {
+    fecha: (a, b) => a.date.localeCompare(b.date),
+    descripcion: (a, b) => a.description.localeCompare(b.description, "es"),
+    tipo: (a, b) => Number(b.is_recurring) - Number(a.is_recurring),
+    monto: (a, b) => a.amount - b.amount,
+  };
+  const items = monthItems
+    .filter((i) => normalizeText(i.description).includes(needle))
+    .sort((a, b) => compare[sort.key](a, b) * (sort.dir === "asc" ? 1 : -1));
   const total = items.reduce((sum, i) => sum + i.amount, 0);
 
   async function submit(event: FormEvent) {
@@ -34,12 +49,12 @@ export default function Incomes() {
     try {
       if (editing === null) await api.createIncome(form);
       else await api.updateIncome(editing, form);
-      setMessage({ type: "info", text: editing === null ? "Ingreso agregado." : "Ingreso actualizado." });
+      notify({ text: editing === null ? "Ingreso agregado." : "Ingreso actualizado." });
       setEditing(null);
       setForm(emptyForm(month));
       incomes.reload();
     } catch (err) {
-      setMessage({ type: "error", text: (err as Error).message });
+      notify({ type: "error", text: (err as Error).message });
     }
   }
 
@@ -50,48 +65,50 @@ export default function Incomes() {
   }
 
   async function remove(income: Income) {
-    if (!window.confirm(`¿Eliminar "${income.description}" por ${fmt.money(income.amount)}?`)) return;
+    const { id, ...data } = income;
     try {
-      await api.deleteIncome(income.id);
+      await api.deleteIncome(id);
+      if (editing === id) setEditing(null);
       incomes.reload();
+      notify({
+        text: `Se eliminó "${income.description}" (${fmt.money(income.amount)}).`,
+        undo: async () => {
+          await api.createIncome(data);
+          notifyDataChanged();
+        },
+      });
     } catch (err) {
-      setMessage({ type: "error", text: (err as Error).message });
+      notify({ type: "error", text: (err as Error).message });
     }
   }
 
   async function copyRecurring() {
     try {
       const created = await api.copyRecurringIncomes(month);
-      setMessage({
-        type: "info",
+      notify({
         text: created.length
           ? `Se copiaron ${created.length} ingreso(s) fijo(s) del mes anterior.`
           : "No había ingresos fijos nuevos para copiar.",
       });
       incomes.reload();
     } catch (err) {
-      setMessage({ type: "error", text: (err as Error).message });
+      notify({ type: "error", text: (err as Error).message });
     }
   }
 
   return (
     <>
       <PageHeader title="Ingresos">
-        <MonthPicker value={month} onChange={(value) => setParams({ mes: value })} />
+        <MonthPicker value={month} onChange={(value) => updateParams({ mes: value })} />
         <button type="button" onClick={copyRecurring}>Copiar fijos del mes anterior</button>
       </PageHeader>
-
-      {message && (
-        <div className={`alert ${message.type}`} onClick={() => setMessage(null)}>
-          {message.text}
-        </div>
-      )}
 
       <form className="card form-grid" onSubmit={submit}>
         <h2 className="span-all">{editing === null ? "Nuevo ingreso" : "Editar ingreso"}</h2>
         <label>
           Descripción
           <input
+            ref={descriptionRef}
             required
             placeholder="Salario, freelance, alquiler…"
             value={form.description}
@@ -100,14 +117,7 @@ export default function Incomes() {
         </label>
         <label>
           Monto
-          <input
-            required
-            type="number"
-            min={0}
-            step="any"
-            value={form.amount || ""}
-            onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })}
-          />
+          <MoneyInput required value={form.amount} onChange={(amount) => setForm({ ...form, amount })} />
         </label>
         <label>
           Fecha
@@ -131,20 +141,32 @@ export default function Incomes() {
 
       <section className="card">
         <div className="toolbar">
+          <SearchInput value={search} onChange={setSearch} />
           <span className="spacer" />
-          <span>Total del mes: <strong>{fmt.money(total)}</strong></span>
+          <span>{needle ? "Total filtrado" : "Total del mes"}: <strong>{fmt.money(total)}</strong></span>
         </div>
         <Status loading={incomes.loading && !incomes.data} error={incomes.error} />
-        {items.length === 0 && !incomes.loading ? (
-          <p className="muted">No hay ingresos cargados en este mes.</p>
+        {items.length === 0 ? (
+          !incomes.loading &&
+          !incomes.error &&
+          (needle && monthItems.length > 0 ? (
+            <EmptyState message="Ningún ingreso coincide con la búsqueda.">
+              <button type="button" className="ghost" onClick={() => setSearch("")}>Limpiar búsqueda</button>
+            </EmptyState>
+          ) : (
+            <EmptyState message={`No hay ingresos en ${fmt.month(month)}.`}>
+              <button type="button" onClick={() => descriptionRef.current?.focus()}>Cargar el primero</button>
+              <button type="button" className="ghost" onClick={copyRecurring}>Copiar fijos del mes anterior</button>
+            </EmptyState>
+          ))
         ) : (
           <table>
             <thead>
               <tr>
-                <th>Fecha</th>
-                <th>Descripción</th>
-                <th>Tipo</th>
-                <th className="num">Monto</th>
+                <SortableTh column="fecha" sort={sort}>Fecha</SortableTh>
+                <SortableTh column="descripcion" sort={sort}>Descripción</SortableTh>
+                <SortableTh column="tipo" sort={sort}>Tipo</SortableTh>
+                <SortableTh column="monto" sort={sort} className="num">Monto</SortableTh>
                 <th />
               </tr>
             </thead>

@@ -1,7 +1,8 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { api } from "../api";
-import { PageHeader, Status } from "../components/ui";
-import { useAsync } from "../hooks";
+import { useToast } from "../components/toast";
+import { EmptyState, PageHeader, Status } from "../components/ui";
+import { notifyDataChanged, useAsync } from "../hooks";
 import type { Category } from "../types";
 
 type CategoryForm = Omit<Category, "id">;
@@ -11,7 +12,8 @@ export default function Categories() {
   const categories = useAsync(() => api.categories(), []);
   const [form, setForm] = useState<CategoryForm>(emptyForm);
   const [editing, setEditing] = useState<number | null>(null);
-  const [message, setMessage] = useState<{ type: "error" | "info"; text: string } | null>(null);
+  const notify = useToast();
+  const nameRef = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -19,38 +21,44 @@ export default function Categories() {
     try {
       if (editing === null) await api.createCategory(payload);
       else await api.updateCategory(editing, payload);
-      setMessage({ type: "info", text: editing === null ? "Categoría creada." : "Categoría actualizada." });
+      notify({ text: editing === null ? "Categoría creada." : "Categoría actualizada." });
       setEditing(null);
       setForm(emptyForm);
       categories.reload();
     } catch (err) {
-      setMessage({ type: "error", text: (err as Error).message });
+      notify({ type: "error", text: (err as Error).message });
     }
   }
 
   async function remove(category: Category) {
-    if (!window.confirm(`¿Eliminar la categoría "${category.name}"?`)) return;
+    const { id, ...data } = category;
     try {
-      await api.deleteCategory(category.id);
+      await api.deleteCategory(id);
+      if (editing === id) {
+        setEditing(null);
+        setForm(emptyForm);
+      }
       categories.reload();
+      notify({
+        text: `Se eliminó la categoría "${category.name}".`,
+        undo: async () => {
+          await api.createCategory(data);
+          notifyDataChanged();
+        },
+      });
     } catch (err) {
-      setMessage({ type: "error", text: (err as Error).message });
+      notify({ type: "error", text: (err as Error).message });
     }
   }
 
   return (
     <>
       <PageHeader title="Categorías" />
-      {message && (
-        <div className={`alert ${message.type}`} onClick={() => setMessage(null)}>
-          {message.text}
-        </div>
-      )}
       <form className="card form-grid" onSubmit={submit}>
         <h2 className="span-all">{editing === null ? "Nueva categoría" : "Editar categoría"}</h2>
         <label>
           Nombre
-          <input required maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <input ref={nameRef} required maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </label>
         <label>
           Color
@@ -82,7 +90,12 @@ export default function Categories() {
       </form>
       <section className="card">
         <Status loading={categories.loading && !categories.data} error={categories.error} />
-        <table>
+        {categories.data?.length === 0 && (
+          <EmptyState message="No hay categorías. Necesitás al menos una para cargar gastos.">
+            <button type="button" onClick={() => nameRef.current?.focus()}>Crear la primera</button>
+          </EmptyState>
+        )}
+        <table hidden={categories.data?.length === 0}>
           <thead>
             <tr>
               <th>Categoría</th>

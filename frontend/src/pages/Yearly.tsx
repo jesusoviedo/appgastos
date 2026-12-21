@@ -1,14 +1,22 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
-import Chart, { type ChartOption } from "../components/Chart";
+import Chart, { type ChartClick, type ChartOption } from "../components/Chart";
 import { Delta, Kpi, PageHeader, Status } from "../components/ui";
-import { useFormat } from "../format";
+import { expensesPath, useFormat } from "../format";
 import { useAsync } from "../hooks";
 
 export default function Yearly() {
   const fmt = useFormat();
   const [year, setYear] = useState(new Date().getFullYear());
   const { data: r, loading, error } = useAsync(() => api.yearly(year), [year]);
+  const navigate = useNavigate();
+
+  function openBar({ seriesIndex, dataIndex }: ChartClick) {
+    // Las primeras series son las categorías; la última (ingresos) no lleva a ningún lado.
+    const category = r?.by_category[seriesIndex];
+    if (r && category) navigate(expensesPath(r.months[dataIndex].period, category.category_id));
+  }
 
   const stackedOption = useMemo<ChartOption>(() => {
     const months = r?.months ?? [];
@@ -84,7 +92,8 @@ export default function Yearly() {
           </div>
           <section className="card">
             <h2>Gastos por mes y categoría</h2>
-            <Chart option={stackedOption} height={380} />
+            <p className="muted hint">Hacé clic en un tramo de una barra para ver esos gastos.</p>
+            <Chart option={stackedOption} height={380} onClick={openBar} />
           </section>
           <section className="card">
             <h2>Mismo mes, año anterior</h2>

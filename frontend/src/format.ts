@@ -50,6 +50,61 @@ export function useFormat(): Formatters {
   return makeFormatters(useContext(ConfigContext));
 }
 
+export interface Separators {
+  group: string;
+  decimal: string;
+}
+
+/** La base guarda NUMERIC(14, 2): como máximo 12 dígitos enteros. */
+const MAX_INTEGER_DIGITS = 12;
+
+export function amountSeparators(locale: string): Separators {
+  const parts = new Intl.NumberFormat(locale).formatToParts(1234567.5);
+  return {
+    group: parts.find((p) => p.type === "group")?.value ?? ".",
+    decimal: parts.find((p) => p.type === "decimal")?.value ?? ",",
+  };
+}
+
+/** Deja solo dígitos (y el separador decimal, si la moneda lo usa) y agrupa los miles. */
+export function formatAmountText(raw: string, { group, decimal }: Separators, decimals: number): string {
+  const [head, ...tail] = decimals > 0 ? raw.split(decimal) : [raw];
+  const integer = head.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, MAX_INTEGER_DIGITS);
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+  if (tail.length === 0) return grouped;
+  return `${grouped || "0"}${decimal}${tail.join("").replace(/\D/g, "").slice(0, decimals)}`;
+}
+
+export function amountFromText(text: string, { group, decimal }: Separators): number {
+  return Number(text.split(group).join("").replace(decimal, ".")) || 0;
+}
+
+export function amountToText(value: number, separators: Separators, decimals: number): string {
+  if (!value) return "";
+  return formatAmountText(value.toFixed(decimals).replace(".", separators.decimal), separators, decimals);
+}
+
+/**
+ * Interpreta un monto pegado, venga como "150.000,00", "150,000.00" o "₲ 150.000".
+ * Un separador seguido de 1 o 2 dígitos al final es decimal; el resto son miles.
+ */
+export function normalizePastedAmount(pasted: string, { decimal }: Separators, decimals: number): string {
+  const text = pasted.trim();
+  const match = text.match(/[.,](\d{1,2})$/);
+  const integer = (match ? text.slice(0, match.index) : text).replace(/\D/g, "");
+  return match && decimals > 0 ? `${integer}${decimal}${match[1]}` : integer;
+}
+
+/** Texto en minúsculas y sin tildes, para buscar. */
+export function normalizeText(text: string): string {
+  return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+/** Ruta a la lista de gastos de un mes, opcionalmente filtrada por categoría. */
+export function expensesPath(month: string, categoryId?: number): string {
+  return `/gastos?mes=${month}${categoryId === undefined ? "" : `&categoria=${categoryId}`}`;
+}
+
 /** Mes actual en formato YYYY-MM. */
 export function currentMonth(): string {
   const now = new Date();

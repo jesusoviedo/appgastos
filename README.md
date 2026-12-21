@@ -17,7 +17,12 @@ máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
 - **Comparar periodos**: elegí dos meses cualesquiera y mirá las diferencias por categoría.
 - **Proyección**: estimación de gastos, ingresos y balance para los próximos **N meses**, con un
   rango estimado.
-- Gráficos interactivos (tooltips, leyendas que filtran series, zoom en la proyección).
+- Gráficos interactivos (tooltips, leyendas que filtran series, zoom en la proyección). Un clic en
+  una categoría o barra abre los gastos correspondientes.
+- **Listas**: buscá por descripción y ordená por columna. El mes, los filtros y el orden quedan en
+  la URL, así que se conservan al recargar o compartir el enlace.
+- Al eliminar podés **deshacer** desde el aviso, y los montos separan los miles mientras escribís.
+- **Modo oscuro** automático según la preferencia del sistema.
 - Moneda configurable: guaraníes (PYG) sin decimales por defecto.
 
 ## Stack

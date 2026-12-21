@@ -1,9 +1,10 @@
-import { type FormEvent, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { MonthPicker, PageHeader, Status } from "../components/ui";
-import { currentMonth, defaultDateFor, useFormat } from "../format";
-import { useAsync } from "../hooks";
+import MoneyInput from "../components/MoneyInput";
+import { useToast } from "../components/toast";
+import { EmptyState, MonthPicker, PageHeader, SearchInput, SortableTh, Status } from "../components/ui";
+import { currentMonth, defaultDateFor, normalizeText, useFormat } from "../format";
+import { notifyDataChanged, useAsync, useSort, useUrlParams } from "../hooks";
 import type { Expense, ExpenseInput } from "../types";
 
 const emptyForm = (month: string, categoryId?: number): ExpenseInput => ({
@@ -16,25 +17,21 @@ const emptyForm = (month: string, categoryId?: number): ExpenseInput => ({
 
 export default function Expenses() {
   const fmt = useFormat();
-  const [params, setParams] = useSearchParams();
+  const notify = useToast();
+  const [params, updateParams] = useUrlParams();
   const month = params.get("mes") ?? currentMonth();
-  const [categoryFilter, setCategoryFilter] = useState<number | "">("");
-  const [typeFilter, setTypeFilter] = useState<"" | "true" | "false">("");
+  const categoryFilter = Number(params.get("categoria")) || "";
+  const typeFilter = params.get("tipo") ?? "";
+  const search = params.get("q") ?? "";
+  const sort = useSort(["fecha", "descripcion", "categoria", "tipo", "monto"], "fecha");
+  const setFilter = (patch: Record<string, string>) => updateParams(patch, { replace: true });
 
   const categories = useAsync(() => api.categories(), []);
-  const expenses = useAsync(
-    () =>
-      api.expenses({
-        month,
-        category_id: categoryFilter === "" ? undefined : categoryFilter,
-        is_recurring: typeFilter === "" ? undefined : typeFilter === "true",
-      }),
-    [month, categoryFilter, typeFilter],
-  );
+  const expenses = useAsync(() => api.expenses({ month }), [month]);
+  const descriptionRef = useRef<HTMLInputElement>(null);
 
   const [form, setForm] = useState<ExpenseInput>(emptyForm(month));
   const [editing, setEditing] = useState<number | null>(null);
-  const [message, setMessage] = useState<{ type: "error" | "info"; text: string } | null>(null);
 
   const firstCategory = categories.data?.[0]?.id;
   useEffect(() => {
@@ -42,7 +39,25 @@ export default function Expenses() {
   }, [month, firstCategory, editing]);
 
   const categoryById = new Map((categories.data ?? []).map((c) => [c.id, c]));
-  const items = expenses.data ?? [];
+  const monthItems = expenses.data ?? [];
+  const needle = normalizeText(search.trim());
+  const compare: Record<typeof sort.key, (a: Expense, b: Expense) => number> = {
+    fecha: (a, b) => a.date.localeCompare(b.date),
+    descripcion: (a, b) => a.description.localeCompare(b.description, "es"),
+    categoria: (a, b) =>
+      (categoryById.get(a.category_id)?.name ?? "").localeCompare(categoryById.get(b.category_id)?.name ?? "", "es"),
+    tipo: (a, b) => Number(b.is_recurring) - Number(a.is_recurring),
+    monto: (a, b) => a.amount - b.amount,
+  };
+  const items = monthItems
+    .filter(
+      (e) =>
+        (categoryFilter === "" || e.category_id === categoryFilter) &&
+        (typeFilter === "" || e.is_recurring === (typeFilter === "frecuente")) &&
+        normalizeText(e.description).includes(needle),
+    )
+    .sort((a, b) => compare[sort.key](a, b) * (sort.dir === "asc" ? 1 : -1));
+  const filtered = categoryFilter !== "" || typeFilter !== "" || needle !== "";
   const total = items.reduce((sum, e) => sum + e.amount, 0);
   const recurringTotal = items.filter((e) => e.is_recurring).reduce((sum, e) => sum + e.amount, 0);
 
@@ -51,12 +66,12 @@ export default function Expenses() {
     try {
       if (editing === null) await api.createExpense(form);
       else await api.updateExpense(editing, form);
-      setMessage({ type: "info", text: editing === null ? "Gasto agregado." : "Gasto actualizado." });
+      notify({ text: editing === null ? "Gasto agregado." : "Gasto actualizado." });
       setEditing(null);
       setForm(emptyForm(month, form.category_id));
       expenses.reload();
     } catch (err) {
-      setMessage({ type: "error", text: (err as Error).message });
+      notify({ type: "error", text: (err as Error).message });
     }
   }
 
@@ -67,59 +82,58 @@ export default function Expenses() {
   }
 
   async function remove(expense: Expense) {
-    if (!window.confirm(`¿Eliminar "${expense.description}" por ${fmt.money(expense.amount)}?`)) return;
+    const { id, ...data } = expense;
     try {
-      await api.deleteExpense(expense.id);
+      await api.deleteExpense(id);
+      if (editing === id) setEditing(null);
       expenses.reload();
+      notify({
+        text: `Se eliminó "${expense.description}" (${fmt.money(expense.amount)}).`,
+        undo: async () => {
+          await api.createExpense(data);
+          notifyDataChanged();
+        },
+      });
     } catch (err) {
-      setMessage({ type: "error", text: (err as Error).message });
+      notify({ type: "error", text: (err as Error).message });
     }
   }
 
   async function copyRecurring() {
     try {
       const created = await api.copyRecurringExpenses(month);
-      setMessage({
-        type: "info",
+      notify({
         text: created.length
           ? `Se copiaron ${created.length} gasto(s) frecuente(s) del mes anterior.`
           : "No había gastos frecuentes nuevos para copiar.",
       });
       expenses.reload();
     } catch (err) {
-      setMessage({ type: "error", text: (err as Error).message });
+      notify({ type: "error", text: (err as Error).message });
     }
   }
 
   return (
     <>
       <PageHeader title="Gastos">
-        <MonthPicker value={month} onChange={(value) => setParams({ mes: value })} />
+        <MonthPicker value={month} onChange={(value) => updateParams({ mes: value })} />
         <button type="button" onClick={copyRecurring}>Copiar frecuentes del mes anterior</button>
       </PageHeader>
-
-      {message && (
-        <div className={`alert ${message.type}`} onClick={() => setMessage(null)}>
-          {message.text}
-        </div>
-      )}
 
       <form className="card form-grid" onSubmit={submit}>
         <h2 className="span-all">{editing === null ? "Nuevo gasto" : "Editar gasto"}</h2>
         <label>
           Descripción
-          <input required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          <input
+            ref={descriptionRef}
+            required
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+          />
         </label>
         <label>
           Monto
-          <input
-            required
-            type="number"
-            min={0}
-            step="any"
-            value={form.amount || ""}
-            onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })}
-          />
+          <MoneyInput required value={form.amount} onChange={(amount) => setForm({ ...form, amount })} />
         </label>
         <label>
           Fecha
@@ -155,9 +169,10 @@ export default function Expenses() {
 
       <section className="card">
         <div className="toolbar">
+          <SearchInput value={search} onChange={(q) => setFilter({ q })} />
           <label className="inline">
             Categoría
-            <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value ? Number(e.target.value) : "")}>
+            <select value={categoryFilter} onChange={(e) => setFilter({ categoria: e.target.value })}>
               <option value="">Todas</option>
               {(categories.data ?? []).map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -166,10 +181,10 @@ export default function Expenses() {
           </label>
           <label className="inline">
             Tipo
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as "" | "true" | "false")}>
+            <select value={typeFilter} onChange={(e) => setFilter({ tipo: e.target.value })}>
               <option value="">Todos</option>
-              <option value="true">Frecuentes</option>
-              <option value="false">Variables</option>
+              <option value="frecuente">Frecuentes</option>
+              <option value="variable">Variables</option>
             </select>
           </label>
           <span className="spacer" />
@@ -178,17 +193,30 @@ export default function Expenses() {
           </span>
         </div>
         <Status loading={expenses.loading && !expenses.data} error={expenses.error} />
-        {items.length === 0 && !expenses.loading ? (
-          <p className="muted">No hay gastos para este filtro.</p>
+        {items.length === 0 ? (
+          !expenses.loading &&
+          !expenses.error &&
+          (filtered && monthItems.length > 0 ? (
+            <EmptyState message="Ningún gasto coincide con la búsqueda o los filtros.">
+              <button type="button" className="ghost" onClick={() => setFilter({ q: "", categoria: "", tipo: "" })}>
+                Limpiar filtros
+              </button>
+            </EmptyState>
+          ) : (
+            <EmptyState message={`No hay gastos en ${fmt.month(month)}.`}>
+              <button type="button" onClick={() => descriptionRef.current?.focus()}>Cargar el primero</button>
+              <button type="button" className="ghost" onClick={copyRecurring}>Copiar frecuentes del mes anterior</button>
+            </EmptyState>
+          ))
         ) : (
           <table>
             <thead>
               <tr>
-                <th>Fecha</th>
-                <th>Descripción</th>
-                <th>Categoría</th>
-                <th>Tipo</th>
-                <th className="num">Monto</th>
+                <SortableTh column="fecha" sort={sort}>Fecha</SortableTh>
+                <SortableTh column="descripcion" sort={sort}>Descripción</SortableTh>
+                <SortableTh column="categoria" sort={sort}>Categoría</SortableTh>
+                <SortableTh column="tipo" sort={sort}>Tipo</SortableTh>
+                <SortableTh column="monto" sort={sort} className="num">Monto</SortableTh>
                 <th />
               </tr>
             </thead>

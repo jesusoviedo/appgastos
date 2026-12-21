@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
-import Chart, { type ChartOption } from "../components/Chart";
+import Chart, { type ChartClick, type ChartOption } from "../components/Chart";
 import { Delta, Kpi, MonthPicker, PageHeader, Status } from "../components/ui";
-import { currentMonth, shiftMonth, useFormat } from "../format";
+import { currentMonth, expensesPath, shiftMonth, useFormat } from "../format";
 import { useAsync } from "../hooks";
 
 export default function Compare() {
@@ -10,6 +11,13 @@ export default function Compare() {
   const [period, setPeriod] = useState(currentMonth());
   const [base, setBase] = useState(shiftMonth(currentMonth(), -12));
   const { data: r, loading, error } = useAsync(() => api.compare(period, base), [period, base]);
+  const navigate = useNavigate();
+
+  function openBar({ seriesIndex, dataIndex }: ChartClick) {
+    if (!r) return;
+    const month = seriesIndex === 0 ? r.period : r.comparison.period;
+    navigate(expensesPath(month, r.by_category[dataIndex].category_id));
+  }
 
   const option = useMemo<ChartOption>(() => {
     const rows = r?.by_category ?? [];
@@ -62,7 +70,8 @@ export default function Compare() {
           </div>
           <section className="card">
             <h2>Diferencias por categoría</h2>
-            <Chart option={option} height={Math.max(260, (r.by_category.length || 1) * 48)} />
+            <p className="muted hint">Hacé clic en una barra para ver esos gastos.</p>
+            <Chart option={option} height={Math.max(260, (r.by_category.length || 1) * 48)} onClick={openBar} />
             <table>
               <thead>
                 <tr>

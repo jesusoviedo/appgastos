@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { shiftMonth, useFormat } from "../format";
+import type { SortDir } from "../hooks";
 
 export function Delta({
   value,
@@ -61,5 +62,60 @@ export function PageHeader({ title, children }: { title: string; children?: Reac
       <h1>{title}</h1>
       <div className="page-actions">{children}</div>
     </header>
+  );
+}
+
+export function EmptyState({ message, children }: { message: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <p className="muted">{message}</p>
+      {children && <div className="empty-actions">{children}</div>}
+    </div>
+  );
+}
+
+export function SortableTh<K extends string>({
+  column,
+  sort,
+  className,
+  children,
+}: {
+  column: K;
+  sort: { key: K; dir: SortDir; toggle: (key: K) => void };
+  className?: string;
+  children: ReactNode;
+}) {
+  const active = sort.key === column;
+  return (
+    <th className={className} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
+      <button type="button" className="sort" onClick={() => sort.toggle(column)}>
+        {children} <span aria-hidden="true">{active ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}</span>
+      </button>
+    </th>
+  );
+}
+
+/** Campo de búsqueda. Guarda su propio texto para no perder el cursor mientras cambia la URL. */
+export function SearchInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [text, setText] = useState(value);
+  const input = useRef<HTMLInputElement>(null);
+
+  // La URL llega con retraso respecto del teclado: con el foco puesto, manda lo que se escribe.
+  useEffect(() => {
+    if (document.activeElement !== input.current) setText(value);
+  }, [value]);
+
+  return (
+    <input
+      ref={input}
+      type="search"
+      aria-label="Buscar por descripción"
+      placeholder="Buscar por descripción…"
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        onChange(event.target.value);
+      }}
+    />
   );
 }

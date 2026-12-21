@@ -7,9 +7,40 @@
   --primary: #2f6fde;
   --good: #2e9e5b;
   --bad: #d9534f;
+  --link: #2f6fde;
+  --input-bg: #ffffff;
+  --selected: #eef3fd;
+  --tag-bg: #e7effc;
+  --info-bg: #e8f4ec;
+  --info-text: #1d6b3c;
+  --error-bg: #fdecea;
+  --error-text: #a12622;
+  --sidebar: #17223b;
+  color-scheme: light dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111724;
+    --card: #1b2233;
+    --text: #e6eaf2;
+    --muted: #9aa4ba;
+    --border: #2f394e;
+    --good: #4cc47d;
+    --bad: #f0807b;
+    --link: #7fabf5;
+    --input-bg: #141a29;
+    --selected: #25314c;
+    --tag-bg: #24345a;
+    --info-bg: #173426;
+    --info-text: #8fe0b0;
+    --error-bg: #3d1f22;
+    --error-text: #ffb3ae;
+    --sidebar: #0c111d;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -21,7 +52,7 @@ h2 { font-size: 1.05rem; margin: 0 0 12px; }
 .sidebar {
   width: 220px;
   flex-shrink: 0;
-  background: #17223b;
+  background: var(--sidebar);
   color: #cfd8ea;
   padding: 20px 12px;
   display: flex;
@@ -56,12 +87,13 @@ table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
 th { color: var(--muted); font-weight: 600; font-size: 0.82rem; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-tr.selected { background: #eef3fd; }
+tr.selected { background: var(--selected); }
 .row-actions { text-align: right; white-space: nowrap; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
-.tag { background: #e7effc; color: var(--primary); padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; }
+.tag { background: var(--tag-bg); color: var(--link); padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; }
 
-button {
+a { color: var(--link); }
+button, a.button {
   border: 1px solid var(--primary);
   background: var(--primary);
   color: #fff;
@@ -70,8 +102,10 @@ button {
   cursor: pointer;
   font: inherit;
 }
-button:hover { filter: brightness(1.08); }
-button.ghost { background: transparent; color: var(--primary); border-color: var(--border); }
+a.button { text-decoration: none; }
+button:hover, a.button:hover { filter: brightness(1.08); }
+button.ghost { background: transparent; color: var(--link); border-color: var(--border); }
+button.sort { background: none; border: 0; padding: 0; color: inherit; font-weight: inherit; }
 button.ghost.danger { color: var(--bad); }
 
 input, select {
@@ -79,7 +113,8 @@ input, select {
   padding: 7px 9px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--input-bg);
+  color: var(--text);
 }
 input[type="color"] { padding: 2px; height: 38px; width: 64px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; color: var(--muted); }
@@ -99,9 +134,38 @@ label.checkbox { flex-direction: row; align-items: center; gap: 8px; color: var(
 .month-picker input { width: 150px; }
 .month-label { color: var(--text); font-weight: 600; min-width: 130px; }
 
-.alert { padding: 10px 14px; border-radius: 8px; cursor: pointer; }
-.alert.error { background: #fdecea; color: #a12622; }
-.alert.info { background: #e8f4ec; color: #1d6b3c; }
+.alert { padding: 10px 14px; border-radius: 8px; }
+.alert.error { background: var(--error-bg); color: var(--error-text); }
+
+.empty { padding: 20px 0; text-align: center; }
+.empty p { margin: 0 0 12px; }
+.empty-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.hint { margin: -8px 0 8px; font-size: 0.82rem; }
+
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.toast span { flex: 1; }
+.toast.info { background: var(--info-bg); color: var(--info-text); }
+.toast.error { background: var(--error-bg); color: var(--error-text); }
+.toast button { background: transparent; color: inherit; }
+.toast .toast-undo { border-color: currentColor; font-weight: 600; }
+.toast .toast-close { border: 0; padding: 0 4px; font-size: 1.2rem; }
 
 @media (max-width: 760px) {
   .layout { flex-direction: column; }

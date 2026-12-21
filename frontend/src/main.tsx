@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { api } from "./api";
+import { ToastProvider } from "./components/toast";
 import { ConfigContext, DEFAULT_CONFIG } from "./format";
 import type { AppConfig } from "./types";
 import "./styles.css";
@@ -14,9 +15,11 @@ function Root() {
   }, []);
   return (
     <ConfigContext.Provider value={config}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </ToastProvider>
     </ConfigContext.Provider>
   );
 }

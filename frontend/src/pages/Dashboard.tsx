@@ -1,10 +1,10 @@
 import { useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import Chart, { type ChartOption } from "../components/Chart";
-import { Delta, Kpi, MonthPicker, PageHeader, Status } from "../components/ui";
-import { currentMonth, useFormat } from "../format";
-import { useAsync } from "../hooks";
+import Chart, { type ChartClick, type ChartOption } from "../components/Chart";
+import { Delta, EmptyState, Kpi, MonthPicker, PageHeader, Status } from "../components/ui";
+import { currentMonth, expensesPath, useFormat } from "../format";
+import { useAsync, useDarkMode } from "../hooks";
 
 export default function Dashboard() {
   const fmt = useFormat();
@@ -15,6 +15,18 @@ export default function Dashboard() {
   const report = useAsync(() => api.monthly(month), [month]);
   const trend = useAsync(() => api.trend(month, 12), [month]);
   const r = report.data;
+  const navigate = useNavigate();
+  const dark = useDarkMode();
+
+  function openSlice({ data }: ChartClick) {
+    if (r) navigate(expensesPath(r.period, (data as { categoryId: number }).categoryId));
+  }
+
+  function openBar({ seriesIndex, dataIndex }: ChartClick) {
+    if (!r) return;
+    const periods = [r.period, r.comparisons.previous.period, r.comparisons.same_month_last_year.period];
+    navigate(expensesPath(periods[seriesIndex], r.by_category[dataIndex].category_id));
+  }
 
   const pieOption = useMemo<ChartOption>(
     () => ({
@@ -24,15 +36,15 @@ export default function Dashboard() {
         {
           type: "pie",
           radius: ["45%", "72%"],
-          itemStyle: { borderColor: "#fff", borderWidth: 2 },
+          itemStyle: { borderColor: dark ? "#1b2233" : "#fff", borderWidth: 2 },
           label: { formatter: "{b}\n{d}%" },
           data: (r?.by_category ?? [])
             .filter((c) => c.current > 0)
-            .map((c) => ({ name: c.name, value: c.current, itemStyle: { color: c.color } })),
+            .map((c) => ({ name: c.name, value: c.current, categoryId: c.category_id, itemStyle: { color: c.color } })),
         },
       ],
     }),
-    [r, fmt],
+    [r, fmt, dark],
   );
 
   const compareOption = useMemo<ChartOption>(() => {
@@ -107,14 +119,19 @@ export default function Dashboard() {
             <section className="card">
               <h2>Gastos por categoría</h2>
               {r.by_category.some((c) => c.current > 0) ? (
-                <Chart option={pieOption} />
+                <>
+                  <p className="muted hint">Hacé clic en una categoría para ver sus gastos.</p>
+                  <Chart option={pieOption} onClick={openSlice} />
+                </>
               ) : (
-                <p className="muted">No hay gastos cargados en este mes.</p>
+                <EmptyState message="No hay gastos cargados en este mes.">
+                  <Link className="button" to={expensesPath(r.period)}>Cargar gastos de {fmt.month(r.period)}</Link>
+                </EmptyState>
               )}
             </section>
             <section className="card">
               <h2>Comparación por categoría</h2>
-              <Chart option={compareOption} />
+              <Chart option={compareOption} onClick={openBar} />
             </section>
           </div>
 
@@ -141,7 +158,8 @@ export default function Dashboard() {
                 {r.by_category.map((c) => (
                   <tr key={c.category_id}>
                     <td>
-                      <span className="dot" style={{ background: c.color }} /> {c.name}
+                      <span className="dot" style={{ background: c.color }} />{" "}
+                      <Link to={expensesPath(r.period, c.category_id)}>{c.name}</Link>
                     </td>
                     <td className="num">{fmt.money(c.current)}</td>
                     <td className="num">{c.share.toFixed(1)} %</td>
