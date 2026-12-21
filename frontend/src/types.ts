@@ -6,6 +6,24 @@ export interface AppConfig {
   extra_currencies: string[];
 }
 
+export interface SessionInfo {
+  auth_required: boolean;
+  authenticated: boolean;
+  username: string | null;
+}
+
+export type AlertKind = "budget" | "unusual_category" | "unusual_expense" | "projection";
+
+export interface AlertItem {
+  id: string;
+  kind: AlertKind;
+  severity: "danger" | "warning" | "info";
+  category_id: number | null;
+  category: string;
+  /** Números de la alerta; qué campos hay depende de `kind`. */
+  data: Record<string, number | string>;
+}
+
 export interface Category {
   id: number;
   name: string;

@@ -1,6 +1,7 @@
 import type {
   Account,
   AccountInput,
+  AlertItem,
   AppConfig,
   BudgetStatus,
   Category,
@@ -18,6 +19,7 @@ import type {
   MonthlyReport,
   Projection,
   RecurringCandidate,
+  SessionInfo,
   Suggestion,
   TagDetail,
   TagRef,
@@ -28,7 +30,19 @@ import type {
   YearlyReport,
 } from "./types";
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  status = 0;
+}
+
+/** No se pudo llegar al servidor (sin red, caído o muy lento). */
+export class NetworkError extends Error {
+  constructor() {
+    super("Sin conexión con el servidor");
+  }
+}
+
+export const UNAUTHORIZED_EVENT = "appgastos:unauthorized";
+const TIMEOUT_MS = 20000;
 
 type Params = Record<string, string | number | boolean | undefined | null>;
 
@@ -42,11 +56,17 @@ function buildUrl(path: string, params?: Params): string {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, params?: Params): Promise<T> {
-  const response = await fetch(buildUrl(path, params), {
-    method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, params), {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new NetworkError();
+  }
   if (!response.ok) {
     let message = `Error ${response.status}`;
     try {
@@ -56,13 +76,24 @@ async function request<T>(method: string, path: string, body?: unknown, params?:
     } catch {
       // respuesta sin JSON
     }
-    throw new ApiError(message);
+    const error = new ApiError(message);
+    error.status = response.status;
+    // Una sesión vencida lleva al inicio de sesión; un login fallido solo muestra su mensaje.
+    if (response.status === 401 && path !== "/auth/login") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    throw error;
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
 export const api = {
   config: () => request<AppConfig>("GET", "/config"),
+
+  me: () => request<SessionInfo>("GET", "/auth/me"),
+  login: (username: string, password: string) =>
+    request<SessionInfo>("POST", "/auth/login", { username, password }),
+  logout: () => request<void>("POST", "/auth/logout"),
+
+  alerts: (month?: string) => request<{ period: string; items: AlertItem[] }>("GET", "/alerts", undefined, { month }),
 
   categories: () => request<Category[]>("GET", "/categories"),
   createCategory: (data: Omit<Category, "id">) => request<Category>("POST", "/categories", data),

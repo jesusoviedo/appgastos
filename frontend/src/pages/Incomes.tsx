@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, NetworkError } from "../api";
 import DescriptionInput from "../components/DescriptionInput";
 import ExportDialog from "../components/ExportDialog";
 import CurrencyFields from "../components/CurrencyFields";
@@ -8,6 +8,7 @@ import { useToast } from "../components/toast";
 import { EmptyState, MonthPicker, PageHeader, SearchInput, SortableTh, Status } from "../components/ui";
 import { baseAmount, currentMonth, defaultDateFor, normalizeText, useFormat } from "../format";
 import { notifyDataChanged, useAsync, useSort, useUrlParams } from "../hooks";
+import { enqueue } from "../offlineQueue";
 import type { Income, IncomeInput, Suggestion } from "../types";
 
 const emptyForm = (month: string): IncomeInput => ({
@@ -83,9 +84,23 @@ export default function Incomes() {
     event.preventDefault();
     autofilled.current = "";
     try {
-      if (editing === null) await api.createIncome(form);
-      else await api.updateIncome(editing, form);
-      notify({ text: editing === null ? "Ingreso agregado." : "Ingreso actualizado." });
+      let queued = false;
+      if (editing === null) {
+        try {
+          await api.createIncome(form);
+        } catch (err) {
+          if (!(err instanceof NetworkError)) throw err;
+          enqueue("income", form);
+          queued = true;
+        }
+      } else await api.updateIncome(editing, form);
+      notify({
+        text: queued
+          ? "Sin conexión: el ingreso se guardó en este dispositivo y se enviará al volver la red."
+          : editing === null
+            ? "Ingreso agregado."
+            : "Ingreso actualizado.",
+      });
       setEditing(null);
       setForm(emptyForm(month));
       incomes.reload();

@@ -1,16 +1,19 @@
 """Punto de entrada de la API."""
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session
 
+from app.auth import require_auth
 from app.config import get_settings
 from app.db import engine
 from app.routers import (
     accounts,
+    alerts,
     budgets,
     categories,
     currencies,
@@ -22,22 +25,32 @@ from app.routers import (
     reports,
     tags,
 )
+from app.routers import auth as auth_router
 from app.seed import (
     ensure_default_categories,
     ensure_default_income_categories,
     is_empty,
     seed_demo_data,
 )
+from app.telegram_bot import run_bot
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
     with Session(engine) as session:
         ensure_default_categories(session)
         ensure_default_income_categories(session)
-        if get_settings().seed_demo_data and is_empty(session):
+        if settings.seed_demo_data and is_empty(session):
             seed_demo_data(session)
+    bot = None
+    if settings.telegram_bot_token:
+        bot = asyncio.create_task(run_bot(settings, lambda: Session(engine)))
     yield
+    if bot:
+        bot.cancel()
+        with suppress(asyncio.CancelledError):
+            await bot
 
 
 def create_app() -> FastAPI:
@@ -66,9 +79,11 @@ def create_app() -> FastAPI:
         installments,
         imports,
         currencies,
+        alerts,
     ):
-        app.include_router(module.router)
-    app.include_router(accounts.transfers_router)
+        app.include_router(module.router, dependencies=[Depends(require_auth)])
+    app.include_router(accounts.transfers_router, dependencies=[Depends(require_auth)])
+    app.include_router(auth_router.router)
 
     @app.get("/api/health", tags=["Sistema"])
     def health() -> dict[str, str]:

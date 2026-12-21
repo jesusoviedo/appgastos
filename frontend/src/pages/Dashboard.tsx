@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import AlertsPanel from "../components/AlertsPanel";
 import BudgetBar from "../components/BudgetBar";
 import Chart, { type ChartClick, type ChartOption } from "../components/Chart";
 import { Delta, EmptyState, Kpi, MonthPicker, PageHeader, Status } from "../components/ui";
@@ -16,6 +17,7 @@ export default function Dashboard() {
   const report = useAsync(() => api.monthly(month), [month]);
   const trend = useAsync(() => api.trend(month, 12), [month]);
   const budgets = useAsync(() => api.budgets(month), [month]);
+  const alerts = useAsync(() => api.alerts(month), [month]);
   const r = report.data;
   const navigate = useNavigate();
   const dark = useDarkMode();
@@ -91,6 +93,7 @@ export default function Dashboard() {
       <Status loading={report.loading && !r} error={report.error} />
       {r && (
         <>
+          <AlertsPanel period={r.period} items={alerts.data?.items ?? []} />
           <div className="grid kpis">
             <Kpi title="Ingresos" value={fmt.money(r.totals.income)}>
               <Delta value={r.comparisons.previous.delta_pct.income} label="vs. mes anterior" />

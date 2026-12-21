@@ -1,6 +1,8 @@
 """Configuración de la aplicación, leída de variables de entorno o de un archivo .env."""
 
+import datetime as dt
 from functools import lru_cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -20,8 +22,41 @@ class Settings(BaseSettings):
     # Orígenes permitidos para CORS (útil cuando el frontend corre con `npm run dev`).
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:8080"]
 
+    # Acceso: con AUTH_PASSWORD definida, toda la API pide iniciar sesión. Vacía = sin acceso
+    # restringido (pensado solo para uso local).
+    auth_username: str = "admin"
+    auth_password: str = ""
+    auth_session_days: int = 30
+
+    # Bot de Telegram para cargar gastos por mensaje. Sin token queda desactivado.
+    telegram_bot_token: str = ""
+    # IDs de chat autorizados (separados por coma). Sin ninguno, el bot solo informa el ID.
+    telegram_allowed_chat_ids: str = ""
+
     # Si es True, carga datos de ejemplo al iniciar cuando la base está vacía.
     seed_demo_data: bool = False
+
+    # Zona horaria para "hoy" (el contenedor corre en UTC).
+    timezone: str = "America/Asuncion"
+
+    def today(self) -> dt.date:
+        try:
+            return dt.datetime.now(ZoneInfo(self.timezone)).date()
+        except ZoneInfoNotFoundError:
+            return dt.date.today()
+
+    @property
+    def auth_enabled(self) -> bool:
+        return bool(self.auth_password)
+
+    @property
+    def telegram_chat_ids(self) -> set[int]:
+        ids = set()
+        for part in self.telegram_allowed_chat_ids.split(","):
+            part = part.strip()
+            if part.lstrip("-").isdigit():
+                ids.add(int(part))
+        return ids
 
     @property
     def extra_currency_list(self) -> list[str]:

@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, NetworkError } from "../api";
 import DescriptionInput from "../components/DescriptionInput";
 import ExportDialog from "../components/ExportDialog";
 import CurrencyFields from "../components/CurrencyFields";
@@ -12,6 +12,7 @@ import { useToast } from "../components/toast";
 import { EmptyState, MonthPicker, PageHeader, SearchInput, SortableTh, Status } from "../components/ui";
 import { baseAmount, currentMonth, defaultDateFor, normalizeText, tagPath, useFormat } from "../format";
 import { notifyDataChanged, useAsync, useSort, useUrlParams } from "../hooks";
+import { enqueue } from "../offlineQueue";
 import type { Expense, ExpenseInput, Suggestion } from "../types";
 
 const emptyForm = (month: string, categoryId?: number): ExpenseInput => ({
@@ -124,8 +125,9 @@ export default function Expenses() {
     autofilled.current = "";
     try {
       const budgetMonth = form.date.slice(0, 7);
-      const before = await loadBudgets(budgetMonth);
+      const before = navigator.onLine ? await loadBudgets(budgetMonth) : null;
       const inInstallments = editing === null && installments.enabled;
+      let queued = false;
       if (inInstallments) {
         await api.createInstallment({
           description: form.description,
@@ -138,16 +140,28 @@ export default function Expenses() {
           exchange_rate: form.exchange_rate,
           tags: form.tags,
         });
-      } else if (editing === null) await api.createExpense(form);
-      else await api.updateExpense(editing, form);
+      } else if (editing === null) {
+        try {
+          await api.createExpense(form);
+        } catch (err) {
+          if (!(err instanceof NetworkError)) throw err;
+          // Sin conexión: queda en el dispositivo y se envía solo al volver la red.
+          enqueue("expense", form);
+          queued = true;
+        }
+      } else await api.updateExpense(editing, form);
       notify({
-        text: inInstallments
-          ? `Compra en ${installments.count} cuotas registrada.`
-          : editing === null
-            ? "Gasto agregado."
-            : "Gasto actualizado.",
+        text: queued
+          ? "Sin conexión: el gasto se guardó en este dispositivo y se enviará al volver la red."
+          : inInstallments
+            ? `Compra en ${installments.count} cuotas registrada.`
+            : editing === null
+              ? "Gasto agregado."
+              : "Gasto actualizado.",
       });
-      const warning = budgetCrossing(before, await loadBudgets(budgetMonth), form.category_id, fmt.money);
+      const warning = queued
+        ? null
+        : budgetCrossing(before, await loadBudgets(budgetMonth), form.category_id, fmt.money);
       if (warning) notify({ type: "warning", text: warning });
       setEditing(null);
       setInstallments({ enabled: false, count: installments.count });

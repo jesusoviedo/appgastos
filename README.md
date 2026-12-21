@@ -45,6 +45,15 @@ máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
   el total, el desglose y todos los gastos del evento en una pantalla.
 - **Varias monedas**: cada gasto o ingreso puede estar en una moneda extra (por defecto USD) con su
   cotización, que se guarda en el movimiento; los informes lo convierten a la moneda principal.
+- **Acceso con contraseña** (opcional): con `AUTH_PASSWORD` toda la app y la API piden iniciar
+  sesión; la base de datos solo escucha en `127.0.0.1`.
+- **App instalable (PWA) y sin conexión**: se instala en el celular o la PC, abre sin red con lo
+  último que viste y los gastos o ingresos cargados sin conexión se guardan en el dispositivo y se
+  envían solos al volver la red.
+- **Bot de Telegram**: mandale «25000 almuerzo» y registra el gasto (ver más abajo).
+- **Alertas inteligentes** en el Resumen y un contador en el menú: presupuestos al 80 % / 100 %,
+  categorías que gastan bastante más de lo habitual, gastos sueltos fuera de lo común y aviso de que
+  a este ritmo el mes cierra en negativo.
 - **Importar extractos** en CSV: el archivo se lee en el navegador, se eligen las columnas (monto con
   signo o en débito/crédito), se revisa lo que se va a cargar y se detectan los movimientos que ya
   estaban para no duplicarlos.
@@ -193,6 +202,78 @@ npm run build             # chequeo de tipos de TypeScript + build
 
 El workflow `.github/workflows/ci.yml` corre lo mismo en GitHub Actions en cada push y pull request.
 
+## Acceso con contraseña
+
+Por defecto la app no pide contraseña (pensada para usarla solo en tu máquina). Para protegerla,
+definí en `.env`:
+
+```env
+AUTH_USERNAME=admin
+AUTH_PASSWORD=una-contraseña-larga-y-unica
+```
+
+y reiniciá el backend (`docker compose up -d backend`). Entonces la API entera (menos `/api/health`,
+`/api/config` y `/api/auth/*`) devuelve 401 sin sesión, y la app muestra el inicio de sesión. La
+sesión es una cookie firmada (`HttpOnly`, `SameSite=Lax`, y `Secure` detrás de HTTPS) que dura
+`AUTH_SESSION_DAYS` días (30 por defecto). Cambiar la contraseña cierra todas las sesiones. Tras 5
+intentos fallidos desde un mismo origen se bloquea el acceso por 5 minutos.
+
+Si la vas a exponer fuera de tu red, **ponela detrás de HTTPS** (por ejemplo con Caddy o Cloudflare
+Tunnel): sin HTTPS la contraseña viaja en claro. El puerto de PostgreSQL (`DB_PORT`) solo escucha en
+`127.0.0.1`; el de la API (`API_PORT`) sigue publicado, pero queda protegido por la contraseña.
+
+## Instalar como app y usarla sin conexión
+
+El navegador ofrece «Instalar» (Chrome, Edge) o «Agregar a la pantalla de inicio» (Safari, Chrome en
+Android). **Requiere `localhost` o HTTPS**: desde `http://192.168.x.x` el navegador no registra el
+service worker y no habilita la instalación.
+
+- Sin conexión se abre la última pantalla vista y se ven los datos de la última visita.
+- Los gastos e ingresos **nuevos** se guardan en el dispositivo y se envían solos al volver la red
+  (un cartel muestra cuántos quedan pendientes). Editar, borrar y las cuotas necesitan conexión.
+- Si el servidor rechaza uno (por ejemplo, borraste la categoría mientras tanto) queda en
+  «Pendientes» con el motivo, para reintentarlo o descartarlo.
+- Al cerrar sesión se borran las copias de datos guardadas en el dispositivo.
+
+## Bot de Telegram
+
+1. En Telegram, hablá con [@BotFather](https://t.me/BotFather), creá un bot con `/newbot` y copiá el token.
+2. Ponelo en `.env` como `TELEGRAM_BOT_TOKEN=...` y reiniciá el backend.
+3. Mandale cualquier mensaje al bot: contesta con tu **ID de chat**. Agregalo a
+   `TELEGRAM_ALLOWED_CHAT_IDS=` (varios, separados por coma) y reiniciá de nuevo. Mientras no esté
+   en la lista, el bot no registra nada.
+
+El bot sondea a Telegram desde el backend (no hace falta un puerto público). Ejemplos:
+
+| Mensaje | Resultado |
+| --- | --- |
+| `25000 almuerzo` | Gasto de hoy; la categoría se sugiere por el último gasto con esa descripción |
+| `almuerzo 25.000 ayer #restaurantes` | Con fecha (`hoy`, `ayer`, `10/06`, `10/06/2026`) y categoría elegida con `#` |
+| `45k super` · `25 mil taxi` | `k` y `mil` multiplican por mil |
+| `ingreso 3.000.000 sueldo` | Ingreso |
+| `usd 10 netflix` · `usd 10 netflix @7500` | Moneda extra, con la última cotización o la indicada |
+
+Comandos: `/resumen` (cómo va el mes), `/deshacer` (borra lo último cargado por ese chat),
+`/categorias` y `/ayuda`. Si un gasto hace que una categoría cruce el 80 % o el 100 % de su
+presupuesto, el bot lo avisa en la respuesta. Se usa la zona horaria `TIMEZONE`
+(`America/Asuncion` por defecto) para decidir qué es «hoy».
+
+## Alertas
+
+`GET /api/alerts?month=YYYY-MM` reúne, para el mes elegido:
+
+- **Presupuestos** al 80 % o al 100 %.
+- **Categoría inusual**: lo gastado supera en más de 2 desvíos (y al menos un 50 %) el promedio de
+  los 6 meses anteriores. Hace falta que la categoría tenga gastos en 3 de esos 6 meses, y las
+  cuotas no cuentan (ya estaban previstas).
+- **Gasto suelto fuera de lo común**: más de 3 veces la mediana de su categoría y mayor que cualquier
+  gasto de los últimos 6 meses.
+- **Proyección**: solo para el mes actual y el siguiente. Si los gastos estimados (la proyección, o
+  lo ya gastado si es más) superan a los ingresos esperados, avisa que el mes cerraría en negativo;
+  si pasan del 90 % del ingreso, que queda poco margen.
+
+Las alertas se pueden descartar con la × (se recuerda en ese navegador).
+
 ## Monedas extra
 
 La moneda principal (`CURRENCY_CODE`) es la de todos los informes. Para cargar movimientos en otras
@@ -256,6 +337,8 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 | PATCH/DELETE | `/api/tags/{id}` | Renombrar y borrar (los gastos se conservan) |
 | GET/POST | `/api/installments` | Compras en cuotas; al crear genera un gasto por cuota |
 | GET/DELETE | `/api/installments/{id}` | Detalle; `DELETE ?scope=pending` conserva lo ya vencido |
+| GET | `/api/alerts?month=YYYY-MM` | Alertas del mes (presupuestos, gastos inusuales, proyección) |
+| POST | `/api/auth/login` · `/api/auth/logout` · GET `/api/auth/me` | Sesión (con `AUTH_PASSWORD` configurada) |
 | GET | `/api/currencies` | Monedas extra con la última cotización usada |
 | POST | `/api/import/preview` | Marca duplicados (`exact` / `similar`) y sugiere categoría para cada fila |
 | POST | `/api/import/commit` | Crea los movimientos importados en una sola transacción |
@@ -284,7 +367,10 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 │   └── src/
 │       ├── pages/             # pantallas
 │       ├── components/        # gráfico ECharts y componentes comunes
-│       └── api.ts             # cliente de la API
+│       ├── offlineQueue.ts    # cola de movimientos cargados sin conexión
+│       ├── alerts.ts          # mensajes de alertas y descartes
+│       └── importCsv.ts       # lectura de extractos CSV
+│       └── api.ts             # cliente de la API (más public/sw.js y manifest.webmanifest)
 ├── docker/backup.sh           # script del servicio de copias de seguridad
 ├── backups/                   # copias de la base (ignoradas por git)
 ├── docker-compose.yml

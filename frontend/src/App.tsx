@@ -1,5 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { api } from "./api";
+import { useDismissedAlerts } from "./alerts";
+import { useAuth } from "./components/auth";
+import OfflineBanner from "./components/OfflineBanner";
+import { useAsync } from "./hooks";
 import Accounts from "./pages/Accounts";
 import Budgets from "./pages/Budgets";
 import Categories from "./pages/Categories";
@@ -34,7 +39,8 @@ const GROUP_START = new Set(["/gastos", "/categorias"]);
 const PRIMARY = ["/", "/gastos", "/ingresos"];
 
 /** Barra inferior para el celular: lo más usado a mano, el resto en "Más", y un botón para cargar gastos. */
-function MobileNav() {
+function MobileNav({ alertCount }: { alertCount: number }) {
+  const auth = useAuth();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const extras = LINKS.filter((link) => !PRIMARY.includes(link.to));
@@ -61,10 +67,17 @@ function MobileNav() {
               {link.label}
             </NavLink>
           ))}
+          {auth.required && (
+            <button type="button" className="ghost sheet-logout" role="menuitem" onClick={auth.logout}>
+              Cerrar sesión{auth.username ? ` (${auth.username})` : ""}
+            </button>
+          )}
         </div>
       )}
       <nav className="tabbar" aria-label="Navegación principal">
-        <NavLink to="/" end>Resumen</NavLink>
+        <NavLink to="/" end>
+          Resumen{alertCount > 0 && <span className="count-badge" aria-label={`${alertCount} alerta(s)`}>{alertCount}</span>}
+        </NavLink>
         <NavLink to="/gastos">Gastos</NavLink>
         <NavLink to="/ingresos">Ingresos</NavLink>
         <button
@@ -80,7 +93,16 @@ function MobileNav() {
   );
 }
 
+/** Alertas del mes actual que todavía no se descartaron, para el contador del menú. */
+function useAlertCount(): number {
+  const alerts = useAsync(() => api.alerts(), []);
+  const { dismissed } = useDismissedAlerts();
+  return (alerts.data?.items ?? []).filter((item) => !dismissed.has(item.id)).length;
+}
+
 export default function App() {
+  const auth = useAuth();
+  const alertCount = useAlertCount();
   // Al cambiar de pantalla (por ejemplo desde un gráfico), se vuelve arriba.
   const { pathname } = useLocation();
   useEffect(() => {
@@ -96,11 +118,20 @@ export default function App() {
             {GROUP_START.has(link.to) && index > 0 && <hr className="nav-sep" />}
             <NavLink to={link.to} end={link.end}>
               {link.label}
+              {link.to === "/" && alertCount > 0 && (
+                <span className="count-badge" aria-label={`${alertCount} alerta(s)`}>{alertCount}</span>
+              )}
             </NavLink>
           </Fragment>
         ))}
+        {auth.required && (
+          <button type="button" className="sidebar-logout" onClick={auth.logout}>
+            Cerrar sesión{auth.username ? ` (${auth.username})` : ""}
+          </button>
+        )}
       </nav>
       <main className="content">
+        <OfflineBanner />
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/anual" element={<Yearly />} />
@@ -117,7 +148,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      <MobileNav />
+      <MobileNav alertCount={alertCount} />
     </div>
   );
 }
