@@ -20,6 +20,7 @@ logger = logging.getLogger("appgastos.telegram")
 
 POLL_TIMEOUT = 30
 RETRY_SECONDS = 10
+MAX_PHOTO_BYTES = 8 * 1024 * 1024
 
 SessionOpener = Callable[[], AbstractContextManager[Session]]
 
@@ -29,6 +30,55 @@ def _answer(open_session: SessionOpener, settings: Settings, chat_id: int, text:
         return chat_bot.unauthorized_reply(chat_id)
     with open_session() as session:
         return chat_bot.handle_text(session, settings, chat_id, text)
+
+
+def _answer_photo(
+    open_session: SessionOpener, settings: Settings, chat_id: int, image: bytes
+) -> str:
+    with open_session() as session:
+        return chat_bot.handle_photo(session, settings, chat_id, image)
+
+
+def _photo_file_id(message: dict[str, Any]) -> tuple[str, int] | None:
+    """Id y tamaño de la foto (la de mayor resolución) o de una imagen enviada como archivo."""
+    photos = message.get("photo")
+    if photos:
+        best = photos[-1]
+        return best["file_id"], best.get("file_size", 0)
+    document = message.get("document") or {}
+    if str(document.get("mime_type", "")).startswith("image/"):
+        return document["file_id"], document.get("file_size", 0)
+    return None
+
+
+async def _download(client: httpx.AsyncClient, file_id: str) -> bytes:
+    info = await client.post("/getFile", json={"file_id": file_id})
+    info.raise_for_status()
+    path = info.json()["result"]["file_path"]
+    # Los archivos se bajan de /file/bot<token>/..., no de /bot<token>/...
+    file_base = str(client.base_url).replace("/bot", "/file/bot", 1).rstrip("/")
+    response = await client.get(f"{file_base}/{path}")
+    response.raise_for_status()
+    return response.content
+
+
+async def _reply_to_photo(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    open_session: SessionOpener,
+    chat_id: int,
+    photo: tuple[str, int],
+) -> str:
+    if chat_id not in settings.telegram_chat_ids:
+        return chat_bot.unauthorized_reply(chat_id)
+    file_id, size = photo
+    if size > MAX_PHOTO_BYTES:
+        return "❌ La foto pesa más de 8 MB. Mandala más chica."
+    try:
+        image = await _download(client, file_id)
+    except httpx.HTTPError:
+        return "❌ No pude bajar la foto desde Telegram. Probá de nuevo."
+    return await asyncio.to_thread(_answer_photo, open_session, settings, chat_id, image)
 
 
 async def poll_once(
@@ -50,10 +100,14 @@ async def poll_once(
         offset = update["update_id"] + 1
         message = update.get("message") or {}
         text, chat = message.get("text"), message.get("chat") or {}
-        if not text or "id" not in chat:
+        photo = _photo_file_id(message)
+        if "id" not in chat or not (text or photo):
             continue
         try:
-            reply = await asyncio.to_thread(_answer, open_session, settings, chat["id"], text)
+            if photo and not text:
+                reply = await _reply_to_photo(client, settings, open_session, chat["id"], photo)
+            else:
+                reply = await asyncio.to_thread(_answer, open_session, settings, chat["id"], text)
         except Exception:
             logger.exception("Error al procesar un mensaje")
             reply = "❌ Algo salió mal al guardar el mensaje. Probá de nuevo en un rato."

@@ -54,6 +54,16 @@ máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
 - **Alertas inteligentes** en el Resumen y un contador en el menú: presupuestos al 80 % / 100 %,
   categorías que gastan bastante más de lo habitual, gastos sueltos fuera de lo común y aviso de que
   a este ritmo el mes cierra en negativo.
+- **Metas de ahorro**: cuánto querés juntar y para cuándo; registrás aportes (o retiros) y ves el avance
+  y cuánto apartar por mes para llegar a tiempo.
+- **Deudas y préstamos**: lo que debés y lo que te deben, con pagos parciales, saldo pendiente y
+  vencimientos (los próximos o vencidos aparecen como alertas).
+- **Informe mensual en PDF**: resumen, gastos por categoría con gráfico, presupuestos y mayores gastos,
+  desde el botón «Descargar informe PDF» del Resumen.
+- **Leer tickets con una foto**: «Escanear ticket» en el formulario de gastos (o mandando la foto al bot)
+  propone monto, fecha, comercio y categoría para que los revises (OCR local con Tesseract).
+- **Frecuentes automáticos** (opcional): con `AUTO_COPY_RECURRING=true` los gastos e ingresos frecuentes
+  del mes anterior se copian solos al empezar cada mes.
 - **Importar extractos** en CSV: el archivo se lee en el navegador, se eligen las columnas (monto con
   signo o en débito/crédito), se revisa lo que se va a cargar y se detectan los movimientos que ya
   estaban para no duplicarlos.
@@ -149,8 +159,26 @@ al arrancar y luego cada 24 horas, y conserva las últimas 14. Se ajusta en `.en
 | `BACKUP_UID` / `BACKUP_GID` | Usuario y grupo dueños de los archivos (el resultado de `id -u` / `id -g`) | `1000` |
 
 Si tu usuario no es el 1000, definí `BACKUP_UID` y `BACKUP_GID` para poder leer y borrar las copias
-sin `sudo`. La carpeta `backups/` está ignorada por git; guardá copias también fuera de tu máquina
-si los datos te importan.
+sin `sudo`. La carpeta `backups/` está ignorada por git.
+
+**Copias fuera de tu máquina.** Si el disco falla o te roban la computadora, las copias de `./backups`
+se pierden con todo lo demás. Sincronizá esa carpeta con otro lugar; con [rclone](https://rclone.org)
+(Google Drive, S3, Dropbox, otro servidor por SSH...) es una línea. Después de configurar un destino con
+`rclone config`:
+
+```bash
+rclone copy ./backups mi-nube:appgastos-backups          # sube las copias que falten
+```
+
+Para que se repita sola, agregala a `crontab -e` (por ejemplo, todos los días a las 4:00):
+
+```
+0 4 * * * rclone copy /ruta/a/appgastos/backups mi-nube:appgastos-backups
+```
+
+`rclone copy` nunca borra en el destino, así que la rotación de `BACKUP_KEEP` no elimina lo ya subido.
+Conviene cifrar el destino (`rclone crypt`) si guardás datos financieros en un servicio de terceros.
+Probá de vez en cuando que una copia se pueda restaurar.
 
 **Restaurar** una copia (reemplaza los datos actuales):
 
@@ -214,6 +242,8 @@ AUTH_PASSWORD=una-contraseña-larga-y-unica
 
 y reiniciá el backend (`docker compose up -d backend`). Entonces la API entera (menos `/api/health`,
 `/api/config` y `/api/auth/*`) devuelve 401 sin sesión, y la app muestra el inicio de sesión. La
+documentación (`/docs` y `/openapi.json`) pide la misma sesión: abrí primero la app, iniciá sesión y
+después entrá a `/docs`. La
 sesión es una cookie firmada (`HttpOnly`, `SameSite=Lax`, y `Secure` detrás de HTTPS) que dura
 `AUTH_SESSION_DAYS` días (30 por defecto). Cambiar la contraseña cierra todas las sesiones. Tras 5
 intentos fallidos desde un mismo origen se bloquea el acceso por 5 minutos.
@@ -231,6 +261,8 @@ service worker y no habilita la instalación.
 - Sin conexión se abre la última pantalla vista y se ven los datos de la última visita.
 - Los gastos e ingresos **nuevos** se guardan en el dispositivo y se envían solos al volver la red
   (un cartel muestra cuántos quedan pendientes). Editar, borrar y las cuotas necesitan conexión.
+  Cada envío lleva una clave (`Idempotency-Key`), así que si la red se corta justo después de que el
+  servidor lo guardó, el reintento no lo duplica.
 - Si el servidor rechaza uno (por ejemplo, borraste la categoría mientras tanto) queda en
   «Pendientes» con el motivo, para reintentarlo o descartarlo.
 - Al cerrar sesión se borran las copias de datos guardadas en el dispositivo.
@@ -253,6 +285,10 @@ El bot sondea a Telegram desde el backend (no hace falta un puerto público). Ej
 | `ingreso 3.000.000 sueldo` | Ingreso |
 | `usd 10 netflix` · `usd 10 netflix @7500` | Moneda extra, con la última cotización o la indicada |
 
+Si le mandás la **foto de un ticket**, lo lee, te muestra el monto, la fecha, el comercio y la categoría
+que entendió, y lo guarda cuando contestás «sí» (con «no» lo descarta; cualquier otro mensaje lo
+reemplaza, por ejemplo el gasto corregido a mano).
+
 Comandos: `/resumen` (cómo va el mes), `/deshacer` (borra lo último cargado por ese chat),
 `/categorias` y `/ayuda`. Si un gasto hace que una categoría cruce el 80 % o el 100 % de su
 presupuesto, el bot lo avisa en la respuesta. Se usa la zona horaria `TIMEZONE`
@@ -272,7 +308,33 @@ presupuesto, el bot lo avisa en la respuesta. Se usa la zona horaria `TIMEZONE`
   lo ya gastado si es más) superan a los ingresos esperados, avisa que el mes cerraría en negativo;
   si pasan del 90 % del ingreso, que queda poco margen.
 
+- **Deudas**: vencidas o con vencimiento en los próximos 7 días (solo en el mes actual).
+- **Metas**: las que pasaron su fecha objetivo sin llegar al monto (solo en el mes actual).
+
 Las alertas se pueden descartar con la × (se recuerda en ese navegador).
+
+## Frecuentes automáticos
+
+Con `AUTO_COPY_RECURRING=true` en `.env` (y reiniciando el backend), el primer día que el backend esté
+corriendo a partir del día `AUTO_COPY_DAY` (1 por defecto, hasta 28) copia al mes en curso los gastos
+e ingresos marcados como frecuentes del mes anterior, igual que el botón «Copiar frecuentes» pero sin
+revisar. Con el monto del mes anterior, así que ajustá los que varíen (luz, agua).
+
+- Es **una vez por mes**: queda registrado, así que si borrás algo de lo copiado no se vuelve a crear.
+- No duplica lo que ya hayas cargado o copiado a mano (misma descripción y categoría).
+- Revisa cada hora; si el backend está apagado el día 1, lo hace al volver a arrancar.
+
+## Leer tickets (OCR)
+
+La imagen se procesa con [Tesseract](https://github.com/tesseract-ocr/tesseract) dentro de tu propio
+contenedor (`backend`): no sale a ningún servicio externo. Busca el total en las líneas «TOTAL», la
+fecha (`dd/mm/aaaa`) y el nombre del comercio en las primeras líneas, y sugiere la categoría del último
+gasto con ese mismo comercio. Es una estimación: **siempre se muestra para confirmar** y avisa qué no
+encontró. Funciona mejor con fotos de frente, bien iluminadas y sin arrugas. Las fotos se limitan a
+8 MB y no se guardan.
+
+Con `docker compose` ya viene instalado. Si corrés el backend sin Docker, instalá `tesseract-ocr` y el
+idioma español (`tesseract-ocr-spa`) en tu sistema; sin eso, el botón avisa que no está disponible.
 
 ## Monedas extra
 
@@ -316,13 +378,13 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 | PATCH/DELETE | `/api/categories/{id}` | Editar y borrar; con gastos exige `?reassign_to=<id>` para moverlos |
 | GET/POST | `/api/income-categories` | Categorías de ingresos (misma forma que las de gastos) |
 | PATCH/DELETE | `/api/income-categories/{id}` | Editar y borrar; con ingresos usá `?reassign_to=<id>` o `?clear=true` |
-| GET/POST | `/api/expenses` | Listar (filtros `month=YYYY-MM`, `category_id`, `is_recurring`, `tag_id`, `account_id`) y crear; admite `currency`, `exchange_rate`, `account_id` y `tags` (nombres) |
+| GET/POST | `/api/expenses` | Listar (filtros `month=YYYY-MM`, `category_id`, `is_recurring`, `tag_id`, `account_id`) y crear; admite `currency`, `exchange_rate`, `account_id` y `tags` (nombres). `POST` acepta la cabecera `Idempotency-Key`: repetida, devuelve el gasto ya creado |
 | PATCH/DELETE | `/api/expenses/{id}` | Editar y borrar |
 | GET | `/api/expenses/copy-recurring?month=YYYY-MM` | Qué gastos frecuentes se copiarían al mes (para revisar) |
 | POST | `/api/expenses/copy-recurring?month=YYYY-MM` | Los copia; con cuerpo `{"items": [{"source_id", "amount"}]}` copia solo esos, con ese monto |
 | GET | `/api/expenses/suggestions?q=texto` | Descripciones ya usadas, con su categoría y monto más recientes |
 | GET | `/api/expenses/export?start=YYYY-MM-DD&end=YYYY-MM-DD` | CSV de gastos (ambas fechas son opcionales) |
-| GET/POST | `/api/incomes` | Listar y crear ingresos |
+| GET/POST | `/api/incomes` | Listar y crear ingresos (`POST` también acepta `Idempotency-Key`) |
 | PATCH/DELETE | `/api/incomes/{id}` | Editar y borrar |
 | GET/POST | `/api/incomes/copy-recurring?month=YYYY-MM` | Ver y copiar los ingresos fijos del mes anterior (igual que en gastos) |
 | GET | `/api/incomes/suggestions?q=texto` | Sugerencias de descripción para ingresos |
@@ -337,12 +399,22 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 | PATCH/DELETE | `/api/tags/{id}` | Renombrar y borrar (los gastos se conservan) |
 | GET/POST | `/api/installments` | Compras en cuotas; al crear genera un gasto por cuota |
 | GET/DELETE | `/api/installments/{id}` | Detalle; `DELETE ?scope=pending` conserva lo ya vencido |
+| GET/POST | `/api/goals` | Metas de ahorro con avance y aporte mensual sugerido; crear |
+| PATCH/DELETE | `/api/goals/{id}` | Editar y borrar (borra también sus aportes) |
+| GET/POST | `/api/goals/{id}/contributions` | Aportes de la meta; con monto negativo es un retiro |
+| DELETE | `/api/goals/{id}/contributions/{contribution_id}` | Borrar un aporte |
+| GET/POST | `/api/debts` | Deudas y préstamos (`kind`: `owe` yo debo, `owed` me deben) con lo pagado y lo pendiente |
+| PATCH/DELETE | `/api/debts/{id}` | Editar y borrar (borra también sus pagos) |
+| GET/POST | `/api/debts/{id}/payments` | Pagos de la deuda (no pueden superar lo pendiente) |
+| DELETE | `/api/debts/{id}/payments/{payment_id}` | Borrar un pago |
+| POST | `/api/receipts/scan` | Sube la foto de un ticket (multipart, campo `file`) y devuelve el gasto propuesto; no guarda nada |
 | GET | `/api/alerts?month=YYYY-MM` | Alertas del mes (presupuestos, gastos inusuales, proyección) |
 | POST | `/api/auth/login` · `/api/auth/logout` · GET `/api/auth/me` | Sesión (con `AUTH_PASSWORD` configurada) |
 | GET | `/api/currencies` | Monedas extra con la última cotización usada |
 | POST | `/api/import/preview` | Marca duplicados (`exact` / `similar`) y sugiere categoría para cada fila |
 | POST | `/api/import/commit` | Crea los movimientos importados en una sola transacción |
 | GET | `/api/reports/monthly?month=YYYY-MM` | Resumen del mes con comparaciones |
+| GET | `/api/reports/monthly.pdf?month=YYYY-MM` | El informe del mes en PDF |
 | GET | `/api/reports/yearly?year=YYYY` | Resumen anual |
 | GET | `/api/reports/trend?month=YYYY-MM&months=12` | Serie de los últimos N meses |
 | GET | `/api/reports/compare?period=YYYY-MM&base=YYYY-MM` | Compara dos meses |

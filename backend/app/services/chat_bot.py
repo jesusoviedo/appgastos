@@ -3,24 +3,25 @@
 No depende de Telegram: recibe el texto y devuelve lo que hay que contestar, así se prueba sin red.
 """
 
-from decimal import Decimal
-
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from app.config import Settings
 from app.models import Category, Expense, Income
 from app.periods import Month
-from app.services import reports
+from app.services import ocr, reports
 from app.services.budgets import budget_status
 from app.services.chat_entry import (
     EntryError,
     ParsedEntry,
+    normalize,
     parse_message,
     resolve_expense_category,
     resolve_income_category,
 )
+from app.services.formatting import format_number, money
 from app.services.money import last_exchange_rate, normalize_currency
+from app.services.receipts import scan_receipt
 
 HELP = """Cargá gastos escribiendo el monto y qué fue:
 
@@ -30,6 +31,7 @@ HELP = """Cargá gastos escribiendo el monto y qué fue:
 • ingreso 3.000.000 sueldo
 • usd 10 netflix (usa la última cotización) o usd 10 netflix @7500
 • Fechas: hoy, ayer, anteayer, 10/06 o 10/06/2026
+• Mandá la foto de un ticket: leo el total, la fecha y el comercio, y te pido confirmar
 
 Comandos:
 /resumen — cómo va el mes
@@ -38,23 +40,13 @@ Comandos:
 /ayuda — este mensaje"""
 
 UNDO_LIMIT = 20
+CONFIRM_WORDS = {"si", "s", "ok", "dale", "listo", "confirmo", "confirmar", "guardar", "yes"}
+CANCEL_WORDS = {"no", "n", "cancelar", "descartar", "cancela"}
+# Ticket leído que espera confirmación en cada chat. Solo vive en memoria: si el backend se
+# reinicia, hay que volver a mandar la foto.
+_pending: dict[int, ParsedEntry] = {}
 # Qué se cargó en cada chat, para /deshacer: [("expense" | "income", id), ...].
 _history: dict[int, list[tuple[str, int]]] = {}
-
-_SEPARATORS = {"es": (".", ","), "pt": (".", ","), "de": (".", ","), "it": (".", ",")}
-
-
-def format_number(value: Decimal | float, decimals: int, locale: str) -> str:
-    group, mark = _SEPARATORS.get(locale.split("-")[0].lower(), (",", "."))
-    text = f"{abs(float(value)):,.{decimals}f}"
-    text = text.replace(",", "\0").replace(".", mark).replace("\0", group)
-    return f"-{text}" if float(value) < 0 else text
-
-
-def money(value: Decimal | float, settings: Settings, currency: str | None = None) -> str:
-    code = currency or settings.currency_code
-    decimals = settings.currency_decimals if currency is None else 2
-    return f"{format_number(value, decimals, settings.locale)} {code}"
 
 
 def _budget_warning(before: dict, after: dict, category_id: int, settings: Settings) -> str | None:
@@ -199,6 +191,17 @@ def handle_text(session: Session, settings: Settings, chat_id: int, text: str) -
             names = sorted(_category_names(session).values())
             return "Categorías de gastos:\n" + "\n".join(f"• {n}" for n in names)
         return "No conozco ese comando. Mandá /ayuda para ver lo que puedo hacer."
+    pending = _pending.pop(chat_id, None)
+    if pending is not None:
+        answer = normalize(text).strip("¡!.¿?, ")
+        if answer in CONFIRM_WORDS:
+            try:
+                return record_entry(session, settings, chat_id, pending)
+            except EntryError as exc:
+                return f"❌ {exc}"
+        if answer in CANCEL_WORDS:
+            return "Listo, descarté el ticket."
+        # Cualquier otro mensaje es un gasto nuevo (por ejemplo, el ticket corregido a mano).
     try:
         entry = parse_message(
             text, settings.extra_currency_list, settings.today(), settings.currency_code
@@ -206,6 +209,41 @@ def handle_text(session: Session, settings: Settings, chat_id: int, text: str) -
         return record_entry(session, settings, chat_id, entry)
     except EntryError as exc:
         return f"❌ {exc}"
+
+
+def handle_photo(session: Session, settings: Settings, chat_id: int, image: bytes) -> str:
+    """Lee un ticket y propone el gasto; se guarda cuando el chat contesta «sí»."""
+    _pending.pop(chat_id, None)
+    try:
+        scan = scan_receipt(session, settings, image)
+    except ocr.OcrError as exc:
+        return f"❌ {exc}"
+    if scan.amount is None:
+        return (
+            "🧾 No pude encontrar el total en el ticket. "
+            "Cargalo escribiendo el monto, por ejemplo: 55000 super."
+        )
+    category = _category_names(session).get(scan.category_id) if scan.category_id else None
+    entry = ParsedEntry(
+        kind="expense",
+        amount=scan.amount,
+        date=scan.date,
+        description=scan.description or "Ticket",
+        category_hint=category,
+    )
+    _pending[chat_id] = entry
+    lines = [
+        "🧾 Leí este ticket:",
+        f"• Monto: {money(scan.amount, settings)}",
+        f"• Fecha: {scan.date:%d/%m/%Y}"
+        + ("" if scan.found.date else " (no la encontré: puse hoy)"),
+        f"• Comercio: {entry.description}" + ("" if scan.found.merchant else " (no lo encontré)"),
+        f"• Categoría: {category or 'la elijo según el comercio'}",
+        "",
+        "Respondé «sí» para guardarlo o «no» para descartarlo. "
+        "Si algo está mal, mandalo escrito, por ejemplo: 55000 super.",
+    ]
+    return "\n".join(lines)
 
 
 def unauthorized_reply(chat_id: int) -> str:

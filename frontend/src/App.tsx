@@ -10,7 +10,9 @@ import Budgets from "./pages/Budgets";
 import Categories from "./pages/Categories";
 import Compare from "./pages/Compare";
 import Dashboard from "./pages/Dashboard";
+import Debts from "./pages/Debts";
 import Expenses from "./pages/Expenses";
+import Goals from "./pages/Goals";
 import ImportPage from "./pages/Import";
 import Incomes from "./pages/Incomes";
 import ProjectionPage from "./pages/Projection";
@@ -27,6 +29,8 @@ const LINKS = [
   { to: "/ingresos", label: "Ingresos" },
   { to: "/presupuestos", label: "Presupuestos" },
   { to: "/cuentas", label: "Cuentas" },
+  { to: "/metas", label: "Metas de ahorro" },
+  { to: "/deudas", label: "Deudas" },
   { to: "/categorias", label: "Categorías" },
   { to: "/etiquetas", label: "Etiquetas" },
   { to: "/importar", label: "Importar" },
@@ -141,6 +145,8 @@ export default function App() {
           <Route path="/ingresos" element={<Incomes />} />
           <Route path="/presupuestos" element={<Budgets />} />
           <Route path="/cuentas" element={<Accounts />} />
+          <Route path="/metas" element={<Goals />} />
+          <Route path="/deudas" element={<Debts />} />
           <Route path="/categorias" element={<Categories />} />
           <Route path="/etiquetas" element={<Tags />} />
           <Route path="/etiquetas/:id" element={<TagDetailPage />} />

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../api";
+import { api, monthlyPdfUrl } from "../api";
 import AlertsPanel from "../components/AlertsPanel";
 import BudgetBar from "../components/BudgetBar";
 import Chart, { type ChartClick, type ChartOption } from "../components/Chart";
@@ -89,6 +89,9 @@ export default function Dashboard() {
     <>
       <PageHeader title="Resumen mensual">
         <MonthPicker value={month} onChange={setMonth} />
+        <a className="button ghost" href={monthlyPdfUrl(month)} download={`informe-${month}.pdf`}>
+          Descargar informe PDF
+        </a>
       </PageHeader>
       <Status loading={report.loading && !r} error={report.error} />
       {r && (

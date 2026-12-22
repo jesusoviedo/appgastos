@@ -4,6 +4,7 @@ import datetime as dt
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +33,11 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     # IDs de chat autorizados (separados por coma). Sin ninguno, el bot solo informa el ID.
     telegram_allowed_chat_ids: str = ""
+
+    # Copia sola los gastos e ingresos frecuentes del mes anterior, una vez por mes, a partir de
+    # este día. Lo que borres después no se vuelve a crear.
+    auto_copy_recurring: bool = False
+    auto_copy_day: int = Field(default=1, ge=1, le=28)
 
     # Si es True, carga datos de ejemplo al iniciar cuando la base está vacía.
     seed_demo_data: bool = False

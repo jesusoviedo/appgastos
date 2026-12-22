@@ -12,7 +12,7 @@ export interface SessionInfo {
   username: string | null;
 }
 
-export type AlertKind = "budget" | "unusual_category" | "unusual_expense" | "projection";
+export type AlertKind = "budget" | "unusual_category" | "unusual_expense" | "projection" | "debt" | "goal";
 
 export interface AlertItem {
   id: string;
@@ -329,4 +329,60 @@ export interface Suggestion {
   amount: number;
   is_recurring: boolean;
   uses: number;
+}
+
+export interface Goal {
+  id: number;
+  name: string;
+  target_amount: number;
+  target_date: string | null;
+  color: string;
+  saved: number;
+  remaining: number;
+  percent: number;
+  status: "open" | "done" | "late";
+  months_left: number | null;
+  monthly_needed: number | null;
+}
+
+export type GoalInput = Pick<Goal, "name" | "target_amount" | "target_date" | "color">;
+
+/** Aporte a una meta; un monto negativo es un retiro. */
+export interface GoalContribution {
+  id: number;
+  date: string;
+  amount: number;
+  note: string;
+}
+
+export type LedgerEntryInput = Omit<GoalContribution, "id">;
+
+export type DebtKind = "owe" | "owed";
+
+export interface Debt {
+  id: number;
+  kind: DebtKind;
+  person: string;
+  description: string;
+  amount: number;
+  date: string;
+  due_date: string | null;
+  paid: number;
+  pending: number;
+  status: "open" | "paid" | "overdue";
+  days_to_due: number | null;
+}
+
+export type DebtInput = Pick<Debt, "kind" | "person" | "description" | "amount" | "date" | "due_date">;
+
+export type DebtPayment = GoalContribution;
+
+/** Lo que se leyó de la foto de un ticket; siempre se confirma antes de guardar. */
+export interface ReceiptScan {
+  amount: number | null;
+  date: string;
+  description: string;
+  category_id: number | null;
+  found: { amount: boolean; date: boolean; merchant: boolean };
+  text: string;
 }

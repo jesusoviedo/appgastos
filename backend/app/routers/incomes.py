@@ -19,7 +19,14 @@ from app.models import (
     Suggestion,
 )
 from app.periods import Month, same_day_in_month
-from app.routers.common import MonthQuery, OptionalMonthQuery, escape_like, parse_month
+from app.routers.common import (
+    IdempotencyKey,
+    MonthQuery,
+    OptionalMonthQuery,
+    create_once,
+    escape_like,
+    parse_month,
+)
 from app.services.export import csv_response, export_filename, format_amount, safe_cell
 from app.services.money import apply_currency_changes, normalize_currency, to_base
 from app.services.suggestions import build_suggestions
@@ -125,7 +132,11 @@ def list_incomes(
 
 
 @router.post("", response_model=IncomeRead, status_code=status.HTTP_201_CREATED)
-def create_income(data: IncomeCreate, session: Session = Depends(get_session)) -> Income:
+def create_income(
+    data: IncomeCreate,
+    idempotency_key: IdempotencyKey = None,
+    session: Session = Depends(get_session),
+) -> Income:
     _check_category(session, data.category_id)
     _check_account(session, data.account_id)
     values = data.model_dump()
@@ -133,10 +144,7 @@ def create_income(data: IncomeCreate, session: Session = Depends(get_session)) -
         data.currency, data.exchange_rate
     )
     income = Income.model_validate(values)
-    session.add(income)
-    session.commit()
-    session.refresh(income)
-    return income
+    return create_once(session, Income, idempotency_key, income)
 
 
 @router.patch("/{income_id}", response_model=IncomeRead)

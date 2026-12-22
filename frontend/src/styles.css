@@ -100,7 +100,7 @@ tr.selected { background: var(--selected); }
 .tag { background: var(--tag-bg); color: var(--link); padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; }
 
 a { color: var(--link); }
-button, a.button {
+button, a.button, label.button {
   border: 1px solid var(--primary);
   background: var(--primary);
   color: #fff;
@@ -110,8 +110,9 @@ button, a.button {
   font: inherit;
 }
 a.button { text-decoration: none; }
-button:hover, a.button:hover { filter: brightness(1.08); }
-button.ghost { background: transparent; color: var(--link); border-color: var(--border); }
+label.button { display: inline-block; }
+button:hover, a.button:hover, label.button:hover { filter: brightness(1.08); }
+button.ghost, a.button.ghost, label.button.ghost { background: transparent; color: var(--link); border-color: var(--border); }
 button.sort { background: none; border: 0; padding: 0; color: inherit; font-weight: inherit; }
 button.ghost.danger { color: var(--bad); }
 
@@ -174,7 +175,7 @@ label.checkbox { flex-direction: row; align-items: center; gap: 8px; color: var(
 .toast .toast-undo { border-color: currentColor; font-weight: 600; }
 .toast .toast-close { border: 0; padding: 0 4px; font-size: 1.2rem; }
 
-button:disabled, a.button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; filter: none; }
+button:disabled, a.button[aria-disabled="true"], label.button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; filter: none; }
 button.danger-solid { background: var(--bad); border-color: var(--bad); }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
@@ -425,3 +426,14 @@ tfoot td { font-weight: 600; border-bottom: 0; }
 .banner span { flex: 1 1 260px; }
 .banner.pending { background: var(--info-bg); color: var(--info-text); }
 .banner button { color: inherit; border-color: currentColor; }
+
+.goal-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+.goal { display: flex; flex-direction: column; gap: 8px; margin-bottom: 0; }
+.goal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.goal-head h3 { margin: 0; font-size: 1rem; }
+.goal-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+.goal-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; margin-top: 4px; }
+.badge.ok { background: var(--info-bg); color: var(--info-text); }
+.dialog-form { display: flex; flex-direction: column; gap: 12px; }
+.scan-field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.scan-field input[type="file"] { display: none; }

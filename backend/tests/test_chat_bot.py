@@ -273,3 +273,125 @@ def test_poll_survives_a_processing_error(
 def test_allowed_chat_ids_parsing() -> None:
     assert Settings(telegram_allowed_chat_ids="1, -100200 ,x,").telegram_chat_ids == {1, -100200}
     assert Settings(telegram_allowed_chat_ids="").telegram_chat_ids == set()
+
+
+# --- Foto de un ticket ---------------------------------------------------------------------------
+TICKET = """PANADERIA LA ESPIGA
+Fecha 10/06/2026
+TOTAL A PAGAR 32.500
+"""
+
+
+@pytest.fixture
+def fake_ocr(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    from app.services import ocr
+
+    seen: list[bytes] = []
+    monkeypatch.setattr(ocr, "is_available", lambda: True)
+
+    def read(image: bytes) -> str:
+        seen.append(image)
+        return TICKET
+
+    monkeypatch.setattr(ocr, "read_text", read)
+    return seen
+
+
+def photo(update_id: int, chat_id: int, size: int = 1000) -> dict:
+    sizes = [{"file_id": "chica", "file_size": 10}, {"file_id": "grande", "file_size": size}]
+    return {"update_id": update_id, "message": {"chat": {"id": chat_id}, "photo": sizes}}
+
+
+class FakePhotos(FakeTelegram):
+    def __init__(self, updates: list[dict]) -> None:
+        super().__init__(updates)
+        self.downloaded: list[str] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/getFile"):
+            return httpx.Response(200, json={"ok": True, "result": {"file_path": "photos/f1.jpg"}})
+        if "/file/bot" in request.url.path:
+            self.downloaded.append(request.url.path)
+            return httpx.Response(200, content=b"imagen-de-prueba")
+        return super().handler(request)
+
+
+def test_photo_proposes_the_expense_and_waits_for_confirmation(
+    session: Session, settings: Settings, fake_ocr: list[bytes]
+) -> None:
+    fake = FakePhotos([photo(1, CHAT)])
+    run_poll(session, settings, fake)
+    assert fake_ocr == [b"imagen-de-prueba"]
+    assert fake.downloaded == ["/file/bot/photos/f1.jpg"]  # el archivo grande, en /file/bot
+    reply = fake.sent[0]["text"]
+    assert "32.500" in reply and "10/06/2026" in reply and "Panaderia La Espiga" in reply
+    assert "sí" in reply
+    assert session.exec(select(Expense)).first() is None  # todavía no se guardó
+
+    assert "registrado" in chat_bot.handle_text(session, settings, CHAT, "Sí")
+    expense = session.exec(select(Expense)).one()
+    assert (expense.amount, expense.date) == (Decimal(32500), dt.date(2026, 6, 10))
+    assert expense.description == "Panaderia La Espiga"
+
+
+def test_photo_can_be_discarded(
+    session: Session, settings: Settings, fake_ocr: list[bytes]
+) -> None:
+    run_poll(session, settings, FakePhotos([photo(1, CHAT)]))
+    assert "descarté" in chat_bot.handle_text(session, settings, CHAT, "no")
+    assert session.exec(select(Expense)).first() is None
+    # Ya no hay nada pendiente: un «sí» suelto no es un gasto válido.
+    assert chat_bot.handle_text(session, settings, CHAT, "sí").startswith("❌")
+
+
+def test_another_message_replaces_the_pending_ticket(
+    session: Session, settings: Settings, fake_ocr: list[bytes]
+) -> None:
+    run_poll(session, settings, FakePhotos([photo(1, CHAT)]))
+    assert "registrado" in chat_bot.handle_text(session, settings, CHAT, "30000 panadería")
+    expense = session.exec(select(Expense)).one()
+    assert expense.amount == Decimal(30000)
+    assert chat_bot.handle_text(session, settings, CHAT, "sí").startswith("❌")  # no quedó nada
+
+
+def test_commands_keep_the_pending_ticket(
+    session: Session, settings: Settings, fake_ocr: list[bytes]
+) -> None:
+    run_poll(session, settings, FakePhotos([photo(1, CHAT)]))
+    chat_bot.handle_text(session, settings, CHAT, "/resumen")
+    assert "registrado" in chat_bot.handle_text(session, settings, CHAT, "sí")
+
+
+def test_photo_without_a_total_asks_for_manual_entry(
+    session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch, fake_ocr: list[bytes]
+) -> None:
+    from app.services import ocr
+
+    monkeypatch.setattr(ocr, "read_text", lambda _: "texto borroso sin numeros")
+    fake = FakePhotos([photo(1, CHAT)])
+    run_poll(session, settings, fake)
+    assert "No pude encontrar el total" in fake.sent[0]["text"]
+    assert chat_bot.handle_text(session, settings, CHAT, "sí").startswith("❌")
+
+
+def test_photo_from_unauthorized_chat_is_not_downloaded(
+    session: Session, settings: Settings, fake_ocr: list[bytes]
+) -> None:
+    fake = FakePhotos([photo(1, 777)])
+    run_poll(session, settings, fake)
+    assert fake.downloaded == [] and fake_ocr == []
+    assert "TELEGRAM_ALLOWED_CHAT_IDS" in fake.sent[0]["text"]
+
+
+def test_oversized_photo_is_rejected_without_download(
+    session: Session, settings: Settings, fake_ocr: list[bytes]
+) -> None:
+    fake = FakePhotos([photo(1, CHAT, size=9 * 1024 * 1024)])
+    run_poll(session, settings, fake)
+    assert fake.downloaded == [] and "8 MB" in fake.sent[0]["text"]
+
+
+def test_unreadable_photo_gets_an_error_reply(session: Session, settings: Settings) -> None:
+    # Sin Tesseract o con un archivo que no es imagen, la respuesta es un error claro.
+    reply = chat_bot.handle_photo(session, settings, CHAT, b"no es una imagen")
+    assert reply.startswith("❌")

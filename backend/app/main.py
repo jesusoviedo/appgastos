@@ -1,14 +1,19 @@
 """Punto de entrada de la API."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
 from app.auth import require_auth
+from app.auto_recurring import run_auto_recurring
 from app.config import get_settings
 from app.db import engine
 from app.routers import (
@@ -17,11 +22,14 @@ from app.routers import (
     budgets,
     categories,
     currencies,
+    debts,
     expenses,
+    goals,
     imports,
     income_categories,
     incomes,
     installments,
+    receipts,
     reports,
     tags,
 )
@@ -35,22 +43,38 @@ from app.seed import (
 from app.telegram_bot import run_bot
 
 
+def _setup_logging() -> None:
+    """Que el bot y la copia automática escriban en la consola del contenedor."""
+    log = logging.getLogger("appgastos")
+    if log.handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    _setup_logging()
     settings = get_settings()
     with Session(engine) as session:
         ensure_default_categories(session)
         ensure_default_income_categories(session)
         if settings.seed_demo_data and is_empty(session):
             seed_demo_data(session)
-    bot = None
+    tasks: list[asyncio.Task[None]] = []
     if settings.telegram_bot_token:
-        bot = asyncio.create_task(run_bot(settings, lambda: Session(engine)))
+        tasks.append(asyncio.create_task(run_bot(settings, lambda: Session(engine))))
+    if settings.auto_copy_recurring:
+        tasks.append(asyncio.create_task(run_auto_recurring(settings, lambda: Session(engine))))
     yield
-    if bot:
-        bot.cancel()
+    for task in tasks:
+        task.cancel()
+    for task in tasks:
         with suppress(asyncio.CancelledError):
-            await bot
+            await task
 
 
 def create_app() -> FastAPI:
@@ -60,6 +84,10 @@ def create_app() -> FastAPI:
         description="Gestión de gastos e ingresos personales con proyecciones.",
         version="0.1.0",
         lifespan=lifespan,
+        # La documentación se sirve más abajo, detrás del mismo acceso que el resto de la API.
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -80,10 +108,21 @@ def create_app() -> FastAPI:
         imports,
         currencies,
         alerts,
+        goals,
+        debts,
+        receipts,
     ):
         app.include_router(module.router, dependencies=[Depends(require_auth)])
     app.include_router(accounts.transfers_router, dependencies=[Depends(require_auth)])
     app.include_router(auth_router.router)
+
+    @app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(require_auth)])
+    def openapi_schema() -> dict[str, Any]:
+        return app.openapi()
+
+    @app.get("/docs", include_in_schema=False, dependencies=[Depends(require_auth)])
+    def swagger_ui() -> HTMLResponse:
+        return get_swagger_ui_html(openapi_url="/openapi.json", title=f"{app.title} - Docs")
 
     @app.get("/api/health", tags=["Sistema"])
     def health() -> dict[str, str]:

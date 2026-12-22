@@ -68,6 +68,27 @@ export function alertText(item: AlertItem, period: string, fmt: Formatters): Ale
         to: expensesPath(String(item.data.date).slice(0, 7), item.category_id ?? undefined),
       };
     }
+    case "debt": {
+      const days = num(item, "days");
+      const owe = item.data.direction === "owe";
+      const when =
+        days < 0
+          ? `venció hace ${-days} día${days === -1 ? "" : "s"}`
+          : days === 0
+            ? "vence hoy"
+            : `vence en ${days} día${days === 1 ? "" : "s"}`;
+      return {
+        title: owe ? `Tenés que pagarle a ${item.data.person}` : `${item.data.person} te debe`,
+        detail: `Quedan ${fmt.money(num(item, "pending"))} y ${when} (${fmt.date(String(item.data.due_date))}).`,
+        to: "/deudas",
+      };
+    }
+    case "goal":
+      return {
+        title: `La meta «${item.data.name}» se pasó de fecha`,
+        detail: `Era para el ${fmt.date(String(item.data.target_date))} y llevás el ${Math.round(num(item, "percent"))} %: faltan ${fmt.money(num(item, "remaining"))}.`,
+        to: "/metas",
+      };
     case "projection":
       return {
         title:

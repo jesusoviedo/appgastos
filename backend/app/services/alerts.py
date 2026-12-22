@@ -16,6 +16,8 @@ from app.periods import Month
 from app.services import projection
 from app.services.budgets import budget_status
 from app.services.data import load_categories, load_expenses, monthly_frame
+from app.services.debts import list_debts
+from app.services.goals import list_goals
 
 # Meses anteriores que definen lo "habitual" y mínimo de meses con datos para opinar.
 HISTORY_MONTHS = 6
@@ -29,6 +31,8 @@ MIN_EXPENSES_FOR_SPIKE = 5
 MAX_SPIKES = 5
 # Con gastos estimados por encima de este porcentaje del ingreso se avisa (aunque no sea negativo).
 TIGHT_RATIO = 0.9
+# Una deuda con vencimiento dentro de estos días ya se avisa.
+DEBT_SOON_DAYS = 7
 
 SEVERITY_ORDER = {"danger": 0, "warning": 1, "info": 2}
 
@@ -174,6 +178,54 @@ def _projection_alert(session: Session, month: Month) -> list[dict[str, Any]]:
     ]
 
 
+def _debt_alerts(session: Session, today: dt.date) -> list[dict[str, Any]]:
+    """Deudas y préstamos vencidos o por vencer en los próximos días."""
+    alerts = []
+    for debt in list_debts(session, today):
+        days = debt.days_to_due
+        if debt.status == "paid" or days is None or days > DEBT_SOON_DAYS:
+            continue
+        overdue = debt.status == "overdue"
+        alerts.append(
+            {
+                "id": f"debt:{debt.id}:{'overdue' if overdue else 'soon'}:{debt.due_date}",
+                "kind": "debt",
+                "severity": "danger" if overdue and debt.kind == "owe" else "warning",
+                "category_id": None,
+                "category": "",
+                "data": {
+                    "person": debt.person,
+                    "direction": debt.kind,
+                    "pending": float(debt.pending),
+                    "due_date": str(debt.due_date),
+                    "days": days,
+                },
+            }
+        )
+    return alerts
+
+
+def _goal_alerts(session: Session, today: dt.date) -> list[dict[str, Any]]:
+    """Metas de ahorro cuya fecha ya pasó sin llegar al monto."""
+    return [
+        {
+            "id": f"goal:{goal.id}:late:{goal.target_date}",
+            "kind": "goal",
+            "severity": "warning",
+            "category_id": None,
+            "category": "",
+            "data": {
+                "name": goal.name,
+                "target_date": str(goal.target_date),
+                "remaining": float(goal.remaining),
+                "percent": goal.percent,
+            },
+        }
+        for goal in list_goals(session, today)
+        if goal.status == "late"
+    ]
+
+
 def build_alerts(
     session: Session, month: Month, today: dt.date | None = None
 ) -> list[dict[str, Any]]:
@@ -183,6 +235,10 @@ def build_alerts(
     alerts: list[dict[str, Any]] = []
     if Month.of(today) <= month <= Month.of(today).shift(1):
         alerts += _projection_alert(session, month)
+    if Month.of(today) == month:
+        # Dependen de «hoy», no del mes que se mira: solo se muestran en el mes en curso.
+        alerts += _debt_alerts(session, today)
+        alerts += _goal_alerts(session, today)
     alerts += _budget_alerts(session, month)
     alerts += _unusual_categories(session, month)
     alerts += _unusual_expenses(session, month)

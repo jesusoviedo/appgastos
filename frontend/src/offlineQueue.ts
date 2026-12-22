@@ -29,8 +29,9 @@ function write(entries: QueuedEntry[]) {
   window.dispatchEvent(new Event(CHANGED));
 }
 
-export function enqueue(kind: QueuedEntry["kind"], payload: QueuedEntry["payload"]) {
-  write([...read(), { id: crypto.randomUUID(), kind, payload, queuedAt: new Date().toISOString() }]);
+/** `id` es la clave de idempotencia: la misma con la que se intentó enviar, para no duplicar si el servidor sí lo guardó. */
+export function enqueue(kind: QueuedEntry["kind"], payload: QueuedEntry["payload"], id = crypto.randomUUID()) {
+  write([...read(), { id, kind, payload, queuedAt: new Date().toISOString() }]);
 }
 
 export function discard(id: string) {
@@ -66,8 +67,8 @@ export async function flushQueue(): Promise<{ sent: number; failed: number }> {
   try {
     for (const entry of read().filter((e) => !e.error)) {
       try {
-        if (entry.kind === "expense") await api.createExpense(entry.payload as ExpenseInput);
-        else await api.createIncome(entry.payload as IncomeInput);
+        if (entry.kind === "expense") await api.createExpense(entry.payload as ExpenseInput, entry.id);
+        else await api.createIncome(entry.payload as IncomeInput, entry.id);
         discard(entry.id);
         result.sent++;
       } catch (err) {

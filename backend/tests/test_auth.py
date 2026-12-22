@@ -104,3 +104,18 @@ def test_token_expiry_and_tampering() -> None:
     assert not auth.verify_token(settings, None)
     other = settings.model_copy(update={"auth_password": "q"})
     assert not auth.verify_token(other, token, now=1_000)  # cambiar la clave cierra sesiones
+
+
+def test_docs_follow_the_same_access_as_the_api(protected: TestClient) -> None:
+    assert protected.get("/docs").status_code == 401
+    assert protected.get("/openapi.json").status_code == 401
+    _login(protected)
+    assert protected.get("/docs").status_code == 200
+    schema = protected.get("/openapi.json")
+    assert schema.status_code == 200
+    assert "/api/expenses" in schema.json()["paths"]
+
+
+def test_docs_are_open_without_password(client: TestClient) -> None:
+    assert client.get("/docs").status_code == 200
+    assert client.get("/openapi.json").status_code == 200

@@ -86,11 +86,12 @@ export default function Incomes() {
     try {
       let queued = false;
       if (editing === null) {
+        const key = crypto.randomUUID();
         try {
-          await api.createIncome(form);
+          await api.createIncome(form, key);
         } catch (err) {
           if (!(err instanceof NetworkError)) throw err;
-          enqueue("income", form);
+          enqueue("income", form, key);
           queued = true;
         }
       } else await api.updateIncome(editing, form);

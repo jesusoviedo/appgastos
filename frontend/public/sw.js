@@ -71,8 +71,8 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/docs") || url.pathname === "/openapi.json") return;
 
   if (url.pathname.startsWith("/api/")) {
-    // Las descargas (CSV) y la documentación siempre van a la red.
-    if (url.pathname.includes("/export")) return;
+    // Las descargas (CSV, PDF) y la documentación siempre van a la red.
+    if (url.pathname.includes("/export") || url.pathname.endsWith(".pdf")) return;
     event.respondWith(networkFirst(request, API_CACHE));
   } else if (request.mode === "navigate") {
     event.respondWith(networkFirst(request, STATIC_CACHE, "/"));

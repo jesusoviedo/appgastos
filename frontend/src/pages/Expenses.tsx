@@ -58,6 +58,7 @@ export default function Expenses() {
   const tagList = useAsync(() => api.tags(), []);
   const expenses = useAsync(() => api.expenses({ month }), [month]);
   const descriptionRef = useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = useState(false);
   const [dialog, setDialog] = useState<"review" | "export" | null>(null);
   const [planId, setPlanId] = useState<number | null>(null);
   // Pago en cuotas: solo al crear un gasto nuevo.
@@ -120,6 +121,41 @@ export default function Expenses() {
     }));
   }
 
+  /** Lee la foto de un ticket en el servidor y completa el formulario; no guarda nada. */
+  async function scan(file: File) {
+    setScanning(true);
+    try {
+      const result = await api.scanReceipt(file);
+      autofilled.current = result.description;
+      setForm((current) => ({
+        ...current,
+        amount: result.amount ?? current.amount,
+        date: result.date,
+        description: result.description || current.description,
+        category_id: result.category_id ?? current.category_id,
+        currency: null,
+        exchange_rate: null,
+      }));
+      const missing = [
+        !result.found.amount && "el monto",
+        !result.found.date && "la fecha",
+        !result.found.merchant && "el comercio",
+      ].filter(Boolean);
+      notify(
+        missing.length === 0
+          ? { text: "Leí el ticket. Revisá los datos y guardá el gasto." }
+          : { type: "warning", text: `Leí el ticket, pero no encontré ${missing.join(", ")}. Completalo a mano.` },
+      );
+    } catch (err) {
+      notify({
+        type: "error",
+        text: err instanceof NetworkError ? "Para leer un ticket hace falta conexión." : (err as Error).message,
+      });
+    } finally {
+      setScanning(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     autofilled.current = "";
@@ -141,12 +177,14 @@ export default function Expenses() {
           tags: form.tags,
         });
       } else if (editing === null) {
+        const key = crypto.randomUUID();
         try {
-          await api.createExpense(form);
+          await api.createExpense(form, key);
         } catch (err) {
           if (!(err instanceof NetworkError)) throw err;
           // Sin conexión: queda en el dispositivo y se envía solo al volver la red.
-          enqueue("expense", form);
+          // Misma clave: si el servidor sí lo había guardado, el reenvío no lo duplica.
+          enqueue("expense", form, key);
           queued = true;
         }
       } else await api.updateExpense(editing, form);
@@ -216,6 +254,25 @@ export default function Expenses() {
 
       <form className="card form-grid" onSubmit={submit}>
         <h2 className="span-all">{editing === null ? "Nuevo gasto" : "Editar gasto"}</h2>
+        {editing === null && (
+          <div className="scan-field span-all">
+            <label className="button ghost" aria-disabled={scanning}>
+              {scanning ? "Leyendo el ticket…" : "Escanear ticket"}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={scanning}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void scan(file);
+                }}
+              />
+            </label>
+            <span className="muted">Sacale una foto a un ticket y se completa el gasto; lo revisás antes de guardar.</span>
+          </div>
+        )}
         <label>
           Descripción
           <DescriptionInput

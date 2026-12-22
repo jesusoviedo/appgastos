@@ -1,13 +1,15 @@
 import datetime as dt
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlmodel import Session
 
+from app.config import get_settings
 from app.db import get_session
 from app.periods import Month
 from app.routers.common import MonthQuery, OptionalMonthQuery, parse_month
 from app.services import projection, reports
+from app.services.pdf_report import build_monthly_pdf
 
 router = APIRouter(prefix="/api/reports", tags=["Reportes"])
 
@@ -16,6 +18,18 @@ router = APIRouter(prefix="/api/reports", tags=["Reportes"])
 def monthly(month: MonthQuery, session: Session = Depends(get_session)) -> dict[str, Any]:
     """Resumen de un mes, comparado con el mes anterior y con el mismo mes del año anterior."""
     return reports.monthly_report(session, parse_month(month))
+
+
+@router.get("/monthly.pdf")
+def monthly_pdf(month: MonthQuery, session: Session = Depends(get_session)) -> Response:
+    """El resumen del mes como informe PDF descargable."""
+    period = parse_month(month)
+    pdf = build_monthly_pdf(session, get_settings(), period)
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="informe-{period}.pdf"'},
+    )
 
 
 @router.get("/yearly")

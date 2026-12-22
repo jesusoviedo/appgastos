@@ -1,6 +1,7 @@
 """Alertas inteligentes."""
 
 import datetime as dt
+from decimal import Decimal
 
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
@@ -165,3 +166,77 @@ def test_alerts_endpoint_shape_and_order(client: TestClient, session: Session) -
     assert body["items"][0]["kind"] == "budget" and body["items"][0]["severity"] == "danger"
     assert client.get("/api/alerts", params={"month": "mal"}).status_code == 422
     assert "items" in client.get("/api/alerts").json()
+
+
+# --- Deudas y metas -----------------------------------------------------------------------------
+def test_debt_and_goal_alerts_only_in_the_current_month(session: Session) -> None:
+    from app.models import Debt, SavingsGoal
+
+    today = dt.date(2026, 12, 21)
+    session.add_all(
+        [
+            Debt(
+                kind="owe",
+                person="Ana",
+                amount=Decimal(1000),
+                date=dt.date(2026, 11, 1),
+                due_date=dt.date(2026, 12, 1),
+            ),
+            Debt(
+                kind="owed",
+                person="Luis",
+                amount=Decimal(500),
+                date=dt.date(2026, 11, 1),
+                due_date=dt.date(2026, 12, 24),
+            ),
+            Debt(
+                kind="owe",
+                person="Lejos",
+                amount=Decimal(500),
+                date=dt.date(2026, 11, 1),
+                due_date=dt.date(2027, 3, 1),
+            ),
+            Debt(kind="owe", person="Sin fecha", amount=Decimal(500), date=dt.date(2026, 11, 1)),
+            SavingsGoal(
+                name="Viaje", target_amount=Decimal(1000), target_date=dt.date(2026, 11, 30)
+            ),
+            SavingsGoal(
+                name="Futura", target_amount=Decimal(1000), target_date=dt.date(2027, 5, 30)
+            ),
+        ]
+    )
+    session.commit()
+    alerts = build_alerts(session, Month(2026, 12), today)
+    by_kind = {a["kind"]: [x for x in alerts if x["kind"] == a["kind"]] for a in alerts}
+    debts = by_kind["debt"]
+    assert {a["data"]["person"] for a in debts} == {"Ana", "Luis"}
+    ana = next(a for a in debts if a["data"]["person"] == "Ana")
+    assert ana["severity"] == "danger" and ana["data"]["days"] == -20 and ":overdue:" in ana["id"]
+    luis = next(a for a in debts if a["data"]["person"] == "Luis")
+    assert luis["severity"] == "warning" and luis["data"]["days"] == 3
+    assert [a["data"]["name"] for a in by_kind["goal"]] == ["Viaje"]
+    # En otro mes no aparecen: dependen de «hoy».
+    assert not [
+        a for a in build_alerts(session, Month(2026, 11), today) if a["kind"] in ("debt", "goal")
+    ]
+
+
+def test_paid_debts_do_not_alert(session: Session) -> None:
+    from app.models import Debt, DebtPayment
+
+    debt = Debt(
+        kind="owe",
+        person="Ana",
+        amount=Decimal(100),
+        date=dt.date(2026, 11, 1),
+        due_date=dt.date(2026, 12, 1),
+    )
+    session.add(debt)
+    session.commit()
+    session.add(DebtPayment(debt_id=debt.id, date=dt.date(2026, 12, 2), amount=Decimal(100)))
+    session.commit()
+    assert not [
+        a
+        for a in build_alerts(session, Month(2026, 12), dt.date(2026, 12, 21))
+        if a["kind"] == "debt"
+    ]

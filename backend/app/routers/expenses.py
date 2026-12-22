@@ -21,7 +21,14 @@ from app.models import (
     Suggestion,
 )
 from app.periods import Month, same_day_in_month
-from app.routers.common import MonthQuery, OptionalMonthQuery, escape_like, parse_month
+from app.routers.common import (
+    IdempotencyKey,
+    MonthQuery,
+    OptionalMonthQuery,
+    create_once,
+    escape_like,
+    parse_month,
+)
 from app.services.export import csv_response, export_filename, format_amount, safe_cell
 from app.services.money import apply_currency_changes, normalize_currency, to_base
 from app.services.suggestions import build_suggestions
@@ -145,7 +152,11 @@ def list_expenses(
 
 
 @router.post("", response_model=ExpenseRead, status_code=status.HTTP_201_CREATED)
-def create_expense(data: ExpenseCreate, session: Session = Depends(get_session)) -> Expense:
+def create_expense(
+    data: ExpenseCreate,
+    idempotency_key: IdempotencyKey = None,
+    session: Session = Depends(get_session),
+) -> Expense:
     _check_category(session, data.category_id)
     _check_account(session, data.account_id)
     values = data.model_dump(exclude={"tags"})
@@ -154,10 +165,7 @@ def create_expense(data: ExpenseCreate, session: Session = Depends(get_session))
     )
     expense = Expense.model_validate(values)
     expense.tags = resolve_tags(session, data.tags)
-    session.add(expense)
-    session.commit()
-    session.refresh(expense)
-    return expense
+    return create_once(session, Expense, idempotency_key, expense)
 
 
 @router.patch("/{expense_id}", response_model=ExpenseRead)

@@ -7,8 +7,14 @@ import type {
   Category,
   CompareReport,
   CurrencyInfo,
+  Debt,
+  DebtInput,
+  DebtPayment,
   Expense,
   ExpenseInput,
+  Goal,
+  GoalContribution,
+  GoalInput,
   ImportCommitRow,
   ImportPreviewRow,
   ImportRow,
@@ -16,8 +22,10 @@ import type {
   IncomeInput,
   InstallmentInput,
   InstallmentPlan,
+  LedgerEntryInput,
   MonthlyReport,
   Projection,
+  ReceiptScan,
   RecurringCandidate,
   SessionInfo,
   Suggestion,
@@ -55,12 +63,18 @@ function buildUrl(path: string, params?: Params): string {
   return `/api${path}${qs ? `?${qs}` : ""}`;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, params?: Params): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  params?: Params,
+  headers?: Record<string, string>,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(buildUrl(path, params), {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: body === undefined ? headers : { "Content-Type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -83,6 +97,30 @@ async function request<T>(method: string, path: string, body?: unknown, params?:
     throw error;
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+}
+
+/** Envío de un archivo (multipart): el navegador pone solo el Content-Type con su límite. */
+async function upload<T>(path: string, body: FormData): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), { method: "POST", body, signal: AbortSignal.timeout(60_000) });
+  } catch {
+    throw new NetworkError();
+  }
+  if (!response.ok) {
+    let message = `Error ${response.status}`;
+    try {
+      const data = await response.json();
+      if (typeof data.detail === "string") message = data.detail;
+    } catch {
+      // respuesta sin JSON
+    }
+    const error = new ApiError(message);
+    error.status = response.status;
+    if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    throw error;
+  }
+  return (await response.json()) as T;
 }
 
 export const api = {
@@ -121,7 +159,9 @@ export const api = {
     account_id?: number;
   }) =>
     request<Expense[]>("GET", "/expenses", undefined, params),
-  createExpense: (data: ExpenseInput) => request<Expense>("POST", "/expenses", data),
+  /** `key` identifica el envío: si se repite (reintento tras un corte), el servidor no duplica el gasto. */
+  createExpense: (data: ExpenseInput, key?: string) =>
+    request<Expense>("POST", "/expenses", data, undefined, key ? { "Idempotency-Key": key } : undefined),
   updateExpense: (id: number, data: Partial<ExpenseInput>) =>
     request<Expense>("PATCH", `/expenses/${id}`, data),
   deleteExpense: (id: number) => request<void>("DELETE", `/expenses/${id}`),
@@ -132,7 +172,8 @@ export const api = {
   suggestExpenses: (q: string) => request<Suggestion[]>("GET", "/expenses/suggestions", undefined, { q }),
 
   incomes: (params: { month?: string }) => request<Income[]>("GET", "/incomes", undefined, params),
-  createIncome: (data: IncomeInput) => request<Income>("POST", "/incomes", data),
+  createIncome: (data: IncomeInput, key?: string) =>
+    request<Income>("POST", "/incomes", data, undefined, key ? { "Idempotency-Key": key } : undefined),
   updateIncome: (id: number, data: Partial<IncomeInput>) =>
     request<Income>("PATCH", `/incomes/${id}`, data),
   deleteIncome: (id: number) => request<void>("DELETE", `/incomes/${id}`),
@@ -170,6 +211,33 @@ export const api = {
 
   currencies: () => request<CurrencyInfo[]>("GET", "/currencies"),
 
+  goals: () => request<Goal[]>("GET", "/goals"),
+  createGoal: (data: GoalInput) => request<Goal>("POST", "/goals", data),
+  updateGoal: (id: number, data: Partial<GoalInput>) => request<Goal>("PATCH", `/goals/${id}`, data),
+  deleteGoal: (id: number) => request<void>("DELETE", `/goals/${id}`),
+  goalContributions: (id: number) => request<GoalContribution[]>("GET", `/goals/${id}/contributions`),
+  addGoalContribution: (id: number, data: LedgerEntryInput) =>
+    request<GoalContribution>("POST", `/goals/${id}/contributions`, data),
+  deleteGoalContribution: (id: number, contributionId: number) =>
+    request<void>("DELETE", `/goals/${id}/contributions/${contributionId}`),
+
+  debts: () => request<Debt[]>("GET", "/debts"),
+  createDebt: (data: DebtInput) => request<Debt>("POST", "/debts", data),
+  updateDebt: (id: number, data: Partial<DebtInput>) => request<Debt>("PATCH", `/debts/${id}`, data),
+  deleteDebt: (id: number) => request<void>("DELETE", `/debts/${id}`),
+  debtPayments: (id: number) => request<DebtPayment[]>("GET", `/debts/${id}/payments`),
+  addDebtPayment: (id: number, data: LedgerEntryInput) =>
+    request<DebtPayment>("POST", `/debts/${id}/payments`, data),
+  deleteDebtPayment: (id: number, paymentId: number) =>
+    request<void>("DELETE", `/debts/${id}/payments/${paymentId}`),
+
+  /** Lee un ticket con OCR en el servidor y propone el gasto; no guarda nada. */
+  scanReceipt: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return upload<ReceiptScan>("/receipts/scan", body);
+  },
+
   previewImport: (rows: ImportRow[]) => request<ImportPreviewRow[]>("POST", "/import/preview", { rows }),
   commitImport: (rows: ImportCommitRow[], accountId: number | null) =>
     request<{ expenses: number; incomes: number }>("POST", "/import/commit", { rows, account_id: accountId }),
@@ -187,4 +255,9 @@ export const api = {
 /** Enlace de descarga del CSV de gastos o ingresos entre dos fechas (ambas incluidas, opcionales). */
 export function exportUrl(kind: "expenses" | "incomes", start?: string, end?: string): string {
   return buildUrl(`/${kind}/export`, { start, end });
+}
+
+/** Enlace de descarga del informe mensual en PDF. */
+export function monthlyPdfUrl(month: string): string {
+  return buildUrl("/reports/monthly.pdf", { month });
 }
