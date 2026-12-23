@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import PlainSerializer, field_validator, model_validator
+from sqlalchemy import BigInteger, Column
 from sqlmodel import Field, Relationship, SQLModel
 
 # Montos: se guardan como NUMERIC(14, 2) y se envían al frontend como número JSON.
@@ -639,3 +640,18 @@ class ReceiptScan(SQLModel):
     category_id: int | None = None
     found: ReceiptFound
     text: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Avisos del bot de Telegram
+# ---------------------------------------------------------------------------
+class NotificationPref(SQLModel, table=True):
+    """Qué avisos recibe cada chat. Sin fila, recibe todos."""
+
+    __tablename__ = "notification_pref"
+
+    chat_id: int = Field(sa_column=Column(BigInteger, primary_key=True, autoincrement=False))
+    alerts: bool = True
+    weekly: bool = True
+    reminder: bool = True
+    updated_at: dt.datetime = Field(default_factory=utcnow)

@@ -39,17 +39,27 @@ class Settings(BaseSettings):
     auto_copy_recurring: bool = False
     auto_copy_day: int = Field(default=1, ge=1, le=28)
 
+    # Avisos del bot (cada chat los maneja con /avisos): solo se envían entre estas horas, en
+    # TIMEZONE. El recordatorio sale tras estos días sin cargar nada.
+    telegram_notify_hour: int = Field(default=9, ge=0, le=23)
+    telegram_quiet_hour: int = Field(default=22, ge=1, le=24)
+    telegram_reminder_days: int = Field(default=3, ge=1, le=60)
+
     # Si es True, carga datos de ejemplo al iniciar cuando la base está vacía.
     seed_demo_data: bool = False
 
     # Zona horaria para "hoy" (el contenedor corre en UTC).
     timezone: str = "America/Asuncion"
 
-    def today(self) -> dt.date:
+    def now(self) -> dt.datetime:
+        """Fecha y hora actuales en TIMEZONE (con zona)."""
         try:
-            return dt.datetime.now(ZoneInfo(self.timezone)).date()
+            return dt.datetime.now(ZoneInfo(self.timezone))
         except ZoneInfoNotFoundError:
-            return dt.date.today()
+            return dt.datetime.now().astimezone()
+
+    def today(self) -> dt.date:
+        return self.now().date()
 
     @property
     def auth_enabled(self) -> bool:

@@ -24,6 +24,7 @@ import type {
   InstallmentPlan,
   LedgerEntryInput,
   MonthlyReport,
+  NetWorth,
   Projection,
   ReceiptScan,
   RecurringCandidate,
@@ -250,6 +251,7 @@ export const api = {
     request<CompareReport>("GET", "/reports/compare", undefined, { period, base }),
   projection: (months: number, history_months: number) =>
     request<Projection>("GET", "/reports/projection", undefined, { months, history_months }),
+  netWorth: (months: number) => request<NetWorth>("GET", "/net-worth", undefined, { months }),
 };
 
 /** Enlace de descarga del CSV de gastos o ingresos entre dos fechas (ambas incluidas, opcionales). */

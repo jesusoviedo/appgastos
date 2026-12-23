@@ -37,6 +37,7 @@ Comandos:
 /resumen — cómo va el mes
 /deshacer — borra lo último que cargaste por acá
 /categorias — categorías disponibles
+/avisos — qué avisos te mando (alertas, resumen semanal, recordatorio)
 /ayuda — este mensaje"""
 
 UNDO_LIMIT = 20
@@ -187,6 +188,12 @@ def handle_text(session: Session, settings: Settings, chat_id: int, text: str) -
             return summary(session, settings)
         if command == "/deshacer":
             return undo_last(session, chat_id)
+        if command == "/avisos":
+            # Import local: notifications usa el resumen de este módulo.
+            from app.services import notifications
+
+            argument = text.split(maxsplit=1)[1] if " " in text else ""
+            return notifications.handle_command(session, settings, chat_id, argument)
         if command == "/categorias":
             names = sorted(_category_names(session).values())
             return "Categorías de gastos:\n" + "\n".join(f"• {n}" for n in names)

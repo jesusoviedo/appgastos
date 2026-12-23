@@ -144,6 +144,8 @@ label.checkbox { flex-direction: row; align-items: center; gap: 8px; color: var(
 
 .alert { padding: 10px 14px; border-radius: 8px; }
 .alert.error { background: var(--error-bg); color: var(--error-text); }
+.alert.info { background: var(--info-bg); color: var(--info-text); }
+.alert.info a { color: inherit; font-weight: 600; }
 
 .empty { padding: 20px 0; text-align: center; }
 .empty p { margin: 0 0 12px; }
@@ -437,3 +439,15 @@ tfoot td { font-weight: 600; border-bottom: 0; }
 .dialog-form { display: flex; flex-direction: column; gap: 12px; }
 .scan-field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .scan-field input[type="file"] { display: none; }
+
+.composition { width: 100%; max-width: 560px; }
+.composition td { padding: 6px 4px; }
+.composition tr.total td { border-top: 2px solid var(--border); font-weight: 700; }
+.composition tr.info td { color: var(--muted); }
+.composition .sep td { padding-top: 14px; font-size: 0.8rem; color: var(--muted); }
+.composition td.num { white-space: nowrap; }
+.composition + .hint { margin-top: 12px; }
+@media (max-width: 760px) {
+  /* Dos columnas: entra en el ancho partiendo el texto, sin desplazamiento lateral. */
+  table.composition { display: table; white-space: normal; }
+}

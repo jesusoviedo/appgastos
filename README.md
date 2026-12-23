@@ -58,6 +58,8 @@ máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
   y cuánto apartar por mes para llegar a tiempo.
 - **Deudas y préstamos**: lo que debés y lo que te deben, con pagos parciales, saldo pendiente y
   vencimientos (los próximos o vencidos aparecen como alertas).
+- **Patrimonio**: cuánto tenés en total (saldos iniciales + ingresos − gastos − cuotas que faltan
+  pagar), cómo cambió mes a mes y hacia dónde va, con metas y deudas como referencia.
 - **Informe mensual en PDF**: resumen, gastos por categoría con gráfico, presupuestos y mayores gastos,
   desde el botón «Descargar informe PDF» del Resumen.
 - **Leer tickets con una foto**: «Escanear ticket» en el formulario de gastos (o mandando la foto al bot)
@@ -290,9 +292,38 @@ que entendió, y lo guarda cuando contestás «sí» (con «no» lo descarta; cu
 reemplaza, por ejemplo el gasto corregido a mano).
 
 Comandos: `/resumen` (cómo va el mes), `/deshacer` (borra lo último cargado por ese chat),
-`/categorias` y `/ayuda`. Si un gasto hace que una categoría cruce el 80 % o el 100 % de su
+`/categorias`, `/avisos` y `/ayuda`. Si un gasto hace que una categoría cruce el 80 % o el 100 % de su
 presupuesto, el bot lo avisa en la respuesta. Se usa la zona horaria `TIMEZONE`
 (`America/Asuncion` por defecto) para decidir qué es «hoy».
+
+### Avisos
+
+Además de contestar, el bot te escribe solo a los chats autorizados:
+
+- **Alertas nuevas**: las mismas del panel (presupuestos, gastos inusuales, mes en negativo, deudas por
+  vencer, metas atrasadas), cada una una sola vez. La primera vez llegan las que ya estén activas.
+- **Resumen semanal**: los lunes, lo gastado la semana anterior contra la previa, las categorías que más
+  pesaron y cómo va el mes.
+- **Recordatorio**: si pasan `TELEGRAM_REMINDER_DAYS` días (3) sin cargar ningún gasto ni ingreso, una
+  vez por cada racha.
+
+Solo escribe entre `TELEGRAM_NOTIFY_HOUR` (9) y `TELEGRAM_QUIET_HOUR` (22), en `TIMEZONE`; lo que
+quede fuera de ese horario sale a la mañana. Cada chat elige qué recibe con `/avisos` (`/avisos on`,
+`/avisos off`, `/avisos alertas`, `/avisos semanal`, `/avisos recordatorio`); por defecto recibe todo.
+
+## Patrimonio
+
+La pantalla **Patrimonio** muestra cuánto tenés en total, en la moneda principal:
+
+> saldos iniciales de las cuentas + todos los ingresos − todos los gastos (hasta hoy) − cuotas que faltan pagar
+
+- Sin cuentas cargadas arranca en 0 en el mes de tu primer movimiento: es lo que ahorraste desde
+  entonces. Si tenías plata antes, creá una cuenta con ese saldo inicial.
+- Los gastos con fecha futura (cuotas, frecuentes ya copiados) cuentan recién en su fecha, pero una
+  compra en cuotas baja el patrimonio por el total al comprarla: lo que falta pagar ya es una deuda.
+- Las **metas** y las **deudas** se muestran como referencia y no se suman: sus aportes, préstamos y
+  pagos no se cargan como ingresos ni gastos, así que contarlos de nuevo duplicaría la plata.
+- El gráfico trae la variación de cada mes y una proyección de 6 meses con el modelo de Proyección.
 
 ## Alertas
 
@@ -408,6 +439,7 @@ mes actual y usa como historia los meses anteriores. El modelo está en
 | GET/POST | `/api/debts/{id}/payments` | Pagos de la deuda (no pueden superar lo pendiente) |
 | DELETE | `/api/debts/{id}/payments/{payment_id}` | Borrar un pago |
 | POST | `/api/receipts/scan` | Sube la foto de un ticket (multipart, campo `file`) y devuelve el gasto propuesto; no guarda nada |
+| GET | `/api/net-worth?months=24` | Patrimonio de hoy, su composición, la evolución mensual y una proyección a 6 meses |
 | GET | `/api/alerts?month=YYYY-MM` | Alertas del mes (presupuestos, gastos inusuales, proyección) |
 | POST | `/api/auth/login` · `/api/auth/logout` · GET `/api/auth/me` | Sesión (con `AUTH_PASSWORD` configurada) |
 | GET | `/api/currencies` | Monedas extra con la última cotización usada |

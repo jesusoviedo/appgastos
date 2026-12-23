@@ -16,6 +16,7 @@ from app.auth import require_auth
 from app.auto_recurring import run_auto_recurring
 from app.config import get_settings
 from app.db import engine
+from app.notifier import run_notifier
 from app.routers import (
     accounts,
     alerts,
@@ -29,6 +30,7 @@ from app.routers import (
     income_categories,
     incomes,
     installments,
+    net_worth,
     receipts,
     reports,
     tags,
@@ -67,6 +69,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     tasks: list[asyncio.Task[None]] = []
     if settings.telegram_bot_token:
         tasks.append(asyncio.create_task(run_bot(settings, lambda: Session(engine))))
+        tasks.append(asyncio.create_task(run_notifier(settings, lambda: Session(engine))))
     if settings.auto_copy_recurring:
         tasks.append(asyncio.create_task(run_auto_recurring(settings, lambda: Session(engine))))
     yield
@@ -111,6 +114,7 @@ def create_app() -> FastAPI:
         goals,
         debts,
         receipts,
+        net_worth,
     ):
         app.include_router(module.router, dependencies=[Depends(require_auth)])
     app.include_router(accounts.transfers_router, dependencies=[Depends(require_auth)])

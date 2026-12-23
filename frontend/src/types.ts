@@ -386,3 +386,28 @@ export interface ReceiptScan {
   found: { amount: boolean; date: boolean; merchant: boolean };
   text: string;
 }
+
+export interface NetWorthPoint {
+  period: string;
+  net_worth: number;
+  /** Variación contra el mes anterior (el primer mes, contra los saldos iniciales). */
+  change: number;
+}
+
+export interface NetWorth {
+  as_of: string;
+  first_period: string | null;
+  has_accounts: boolean;
+  current: {
+    net_worth: number;
+    initial_balances: number;
+    accumulated_savings: number;
+    pending_installments: number;
+    /** Informativos: no se suman al patrimonio. */
+    goals_saved: number;
+    debts_owe: number;
+    debts_owed: number;
+  };
+  history: NetWorthPoint[];
+  projection: { period: string; net_worth: number }[];
+}

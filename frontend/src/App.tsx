@@ -14,6 +14,7 @@ import Debts from "./pages/Debts";
 import Expenses from "./pages/Expenses";
 import Goals from "./pages/Goals";
 import ImportPage from "./pages/Import";
+import NetWorthPage from "./pages/NetWorth";
 import Incomes from "./pages/Incomes";
 import ProjectionPage from "./pages/Projection";
 import TagDetailPage from "./pages/TagDetail";
@@ -25,6 +26,7 @@ const LINKS = [
   { to: "/anual", label: "Vista anual" },
   { to: "/comparar", label: "Comparar periodos" },
   { to: "/proyeccion", label: "Proyección" },
+  { to: "/patrimonio", label: "Patrimonio" },
   { to: "/gastos", label: "Gastos" },
   { to: "/ingresos", label: "Ingresos" },
   { to: "/presupuestos", label: "Presupuestos" },
@@ -141,6 +143,7 @@ export default function App() {
           <Route path="/anual" element={<Yearly />} />
           <Route path="/comparar" element={<Compare />} />
           <Route path="/proyeccion" element={<ProjectionPage />} />
+          <Route path="/patrimonio" element={<NetWorthPage />} />
           <Route path="/gastos" element={<Expenses />} />
           <Route path="/ingresos" element={<Incomes />} />
           <Route path="/presupuestos" element={<Budgets />} />
