@@ -40,7 +40,8 @@ function Login({ onLogin }: { onLogin: (info: SessionInfo) => void }) {
   return (
     <main className="login">
       <form className="card login-card" onSubmit={submit}>
-        <h1>AppGastos</h1>
+        <img className="login-logo" src="/favicon.svg" alt="" width={56} height={56} />
+        <h1>Pirapire</h1>
         <p className="muted">Iniciá sesión para continuar.</p>
         <label>
           Usuario

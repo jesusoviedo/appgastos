@@ -118,7 +118,10 @@ export default function App() {
   return (
     <div className="layout">
       <nav className="sidebar">
-        <div className="brand">AppGastos</div>
+        <div className="brand">
+          <img src="/favicon.svg" alt="" width={30} height={30} />
+          Pirapire
+        </div>
         {LINKS.map((link, index) => (
           <Fragment key={link.to}>
             {GROUP_START.has(link.to) && index > 0 && <hr className="nav-sep" />}

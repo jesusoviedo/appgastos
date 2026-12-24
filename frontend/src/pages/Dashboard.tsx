@@ -40,8 +40,9 @@ export default function Dashboard() {
         {
           type: "pie",
           radius: ["45%", "72%"],
+          center: ["50%", "46%"],
           itemStyle: { borderColor: dark ? "#1b2233" : "#fff", borderWidth: 2 },
-          label: { formatter: "{b}\n{d}%" },
+          label: { formatter: "{b}\n{d}%", lineHeight: 16 },
           data: (r?.by_category ?? [])
             .filter((c) => c.current > 0)
             .map((c) => ({ name: c.name, value: c.current, categoryId: c.category_id, itemStyle: { color: c.color } })),

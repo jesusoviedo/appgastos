@@ -1,1 +1,1 @@
-"""AppGastos: API para gestionar gastos e ingresos personales."""
+"""Pirapire: API para gestionar gastos e ingresos personales."""

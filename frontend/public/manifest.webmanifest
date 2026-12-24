@@ -1,7 +1,7 @@
 {
-  "name": "AppGastos",
-  "short_name": "AppGastos",
-  "description": "Gastos e ingresos personales, con presupuestos y proyecciones.",
+  "name": "Pirapire",
+  "short_name": "Pirapire",
+  "description": "Tu plata, clara y a tiempo: gastos e ingresos personales, con presupuestos y proyecciones.",
   "lang": "es",
   "start_url": "/",
   "scope": "/",

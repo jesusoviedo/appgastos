@@ -1,9 +1,32 @@
-# AppGastos
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-oscuro.svg">
+    <img alt="Pirapire: tu plata, clara y a tiempo" src="docs/banner.svg" width="100%">
+  </picture>
+</p>
 
-Aplicación web para gestionar gastos e ingresos personales, pensada para correr en tu propia
-máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
+<p align="center">
+  <img alt="Python 3.13" src="https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">
+  <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white">
+  <img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white">
+  <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-2e9e5b">
+</p>
 
-![Resumen mensual](docs/resumen.png)
+**Pirapire** es una aplicación web para gestionar gastos e ingresos personales, pensada para correr
+en tu propia máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
+
+> *Pirapire* es «dinero» en guaraní: viene de *pira* (pez) y *pire* (piel), por las escamas que
+> brillan como monedas. De ahí el logo, un pez moneda que nada para arriba.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/resumen-oscuro.png">
+  <img alt="Resumen mensual de Pirapire" src="docs/resumen.png">
+</picture>
+
+El nombre técnico sigue siendo `appgastos`: así se llaman el repositorio, los contenedores, la base
+de datos y las copias de seguridad.
 
 ## Qué hace
 
@@ -79,6 +102,25 @@ máquina. Todo es open source: FastAPI, PostgreSQL, React y ECharts.
 | Base de datos | PostgreSQL 17 |
 | Frontend | React 19, TypeScript, Vite, ECharts |
 | Infraestructura | Docker Compose (nginx sirve el frontend y redirige `/api` al backend) |
+
+## Arquitectura
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/arquitectura-oscuro.svg">
+  <img alt="Arquitectura: el navegador entra por nginx, que deriva /api al backend FastAPI; el backend guarda en PostgreSQL, habla con la API de Telegram y un servicio aparte hace copias de la base" src="docs/arquitectura.svg">
+</picture>
+
+- **Un solo origen**: nginx sirve el build de React y deriva `/api`, `/docs` y `/openapi.json` al
+  backend por la red de Compose. El navegador nunca habla directo con la API.
+- **Backend**: los routers de `/api` validan y guardan con SQLModel. Los cálculos (reportes,
+  proyección, patrimonio, alertas, informe PDF y lectura de tickets) viven en `services/` y trabajan
+  siempre en la moneda principal.
+- **Tareas de fondo** en el mismo proceso: el bot de Telegram (sondeo), los avisos (cada 15 minutos)
+  y la copia de frecuentes (cada hora).
+- **Datos**: PostgreSQL con migraciones Alembic que corren solas al arrancar. El servicio `backup`
+  hace copias periódicas con `pg_dump` en `./backups`.
+- **Sin conexión**: el service worker guarda la app y lo último que viste. Lo que cargás sin red
+  queda en una cola y se manda al volver.
 
 ## Levantarlo con Docker (recomendado)
 
@@ -324,6 +366,8 @@ La pantalla **Patrimonio** muestra cuánto tenés en total, en la moneda princip
 - Las **metas** y las **deudas** se muestran como referencia y no se suman: sus aportes, préstamos y
   pagos no se cargan como ingresos ni gastos, así que contarlos de nuevo duplicaría la plata.
 - El gráfico trae la variación de cada mes y una proyección de 6 meses con el modelo de Proyección.
+
+![Patrimonio](docs/patrimonio.png)
 
 ## Alertas
 

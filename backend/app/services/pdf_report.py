@@ -141,11 +141,11 @@ def build_monthly_pdf(session: Session, settings: Settings, month: Month) -> byt
         topMargin=16 * mm,
         bottomMargin=18 * mm,
         title=f"Informe de {month_title(month)}",
-        author="AppGastos",
+        author="Pirapire",
     )
     width = doc.width
     story: list[Any] = [
-        Paragraph("AppGastos", styles["muted"]),
+        Paragraph("Pirapire", styles["muted"]),
         Paragraph(f"Informe de {month_title(month)}", styles["title"]),
     ]
 
@@ -275,7 +275,7 @@ def build_monthly_pdf(session: Session, settings: Settings, month: Month) -> byt
         canvas.setFont("Helvetica", 8)
         canvas.setFillColor(MUTED)
         generated = dt.datetime.now(dt.UTC).strftime("%d/%m/%Y")
-        canvas.drawString(document.leftMargin, 10 * mm, f"AppGastos · generado el {generated}")
+        canvas.drawString(document.leftMargin, 10 * mm, f"Pirapire · generado el {generated}")
         canvas.drawRightString(A4[0] - document.rightMargin, 10 * mm, f"Página {document.page}")
         canvas.restoreState()
 

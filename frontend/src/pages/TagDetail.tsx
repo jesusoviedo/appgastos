@@ -24,7 +24,7 @@ export default function TagDetailPage() {
         {
           type: "pie",
           radius: ["45%", "72%"],
-          label: { formatter: "{b}\n{d}%" },
+          label: { formatter: "{b}\n{d}%", lineHeight: 16 },
           data: (d?.by_category ?? []).map((c) => ({ name: c.name, value: c.total, itemStyle: { color: c.color } })),
         },
       ],

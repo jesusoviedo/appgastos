@@ -23,7 +23,9 @@ from app.services.formatting import format_number, money
 from app.services.money import last_exchange_rate, normalize_currency
 from app.services.receipts import scan_receipt
 
-HELP = """Cargá gastos escribiendo el monto y qué fue:
+HELP = """Hola, soy Pirapire: tu plata, clara y a tiempo.
+
+Cargá gastos escribiendo el monto y qué fue:
 
 • 25000 almuerzo
 • almuerzo 25.000 ayer

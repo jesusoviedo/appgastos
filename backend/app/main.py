@@ -83,8 +83,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="AppGastos API",
-        description="Gestión de gastos e ingresos personales con proyecciones.",
+        title="Pirapire API",
+        description="Tu plata, clara y a tiempo: gastos e ingresos personales con proyecciones.",
         version="0.1.0",
         lifespan=lifespan,
         # La documentación se sirve más abajo, detrás del mismo acceso que el resto de la API.

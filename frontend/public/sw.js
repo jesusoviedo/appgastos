@@ -1,4 +1,4 @@
-/* Service worker de AppGastos: abre sin conexión y guarda copia de lo último que se vio.
+/* Service worker de Pirapire: abre sin conexión y guarda copia de lo último que se vio.
  *
  * - Archivos de la app: se precargan al instalar y se sirven de la copia (los nombres llevan hash).
  * - Navegación: primero la red, y sin red la pantalla principal guardada (la app es de una sola página).
